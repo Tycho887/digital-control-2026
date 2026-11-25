@@ -47,6 +47,7 @@ static void simulate(const Plant &p, bool useLqr, const float K[2][lqr::states],
   const float exitCos = cosf(exitBearing), exitSin = sinf(exitBearing);
   unsigned clipped = 0, pivotTicks = 0;
   double minCornerSpeed = 100;
+  float peakWheelVoltage = 0;
   for (unsigned k = 0; ; ++k)
   {
     const float t = k * dt;
@@ -70,6 +71,7 @@ static void simulate(const Plant &p, bool useLqr, const float K[2][lqr::states],
                                                        posY-lecture10::gap-lecture10::exitDistance*exitSin);
       std::cout << ",\"pivot_overshoot_deg\":" << pivotOvershoot*180/M_PI
                 << ",\"v_rmse\":" << sqrt(speedSquared/k) << ",\"yaw_rmse\":" << sqrt(yawSquared/k)
+                << ",\"peak_wheel_request_V\":" << peakWheelVoltage
                 << ",\"wheel_clip_pct\":" << 100.0*clipped/k << "}";
       return;
     }
@@ -105,6 +107,7 @@ static void simulate(const Plant &p, bool useLqr, const float K[2][lqr::states],
       float errorShaft = (request - measured)*shaftScale;
       float raw = wheels[i].lastOutput() + wheels[i].coefficients().b1*wheels[i].lastError() + b0*errorShaft;
       float voltage = wheels[i].ComputeCCDE(errorShaft);
+      peakWheelVoltage = std::max(peakWheelVoltage, std::abs(voltage));
       appliedWheel[i] = request + (voltage-raw)/(b0*shaftScale);
       saturated |= std::abs(voltage) >= .99f*tuning::wheelVoltageLimit;
     }

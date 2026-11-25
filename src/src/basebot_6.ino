@@ -47,6 +47,7 @@ void printStatus();
 #include "trajectory.h"
 #include "lecture10_score.h"
 #include "smooth_route_table.h"
+#include "aggressive_route_table.h"
 #if __has_include("floor_route_table.h")
 #include "floor_route_table.h"
 #define HAVE_FLOOR_ROUTES 1
@@ -128,14 +129,16 @@ constexpr bool useLecture10Trajectory = true; // false selects the two-straight 
 constexpr auto lecture10Profile = lecture10::rampedFullRoute; // fullRoute replays cycle 2, arcTrial cycle 1
 lecture10::State lecture10Run;
 lqr::Controller routeLqr;
-enum class RouteTrial { OriginalPid, OriginalLqr, MatchedPivot, Smooth, Score, Fastest, Envelope };
+enum class RouteTrial { OriginalPid, OriginalLqr, MatchedPivot, Smooth, Balanced, Sprint, Score, Fastest, Envelope };
 constexpr bool smoothRouteAvailable = useLecture10Trajectory && lecture10Profile.driveExit && useKfFeedback;
-constexpr RouteTrial bootTrial = smoothRouteAvailable ? RouteTrial::Smooth : RouteTrial::OriginalPid;
+constexpr RouteTrial bootTrial = smoothRouteAvailable ? RouteTrial::Balanced : RouteTrial::OriginalPid;
 RouteTrial selectedTrial = bootTrial, runTrial = bootTrial;
 float runExitBearing = lecture10::exitHeading, runExitCos = -1, runExitSin = 0;
 
 const lecture10::SmoothPath *trialPath(RouteTrial trial)
 {
+  if (trial == RouteTrial::Balanced) return &lecture10::balanced::optimizedPath;
+  if (trial == RouteTrial::Sprint) return &lecture10::sprint::optimizedPath;
 #ifdef HAVE_FLOOR_ROUTES
   if (trial == RouteTrial::Score) return &lecture10::floorScore::optimizedPath;
   if (trial == RouteTrial::Fastest) return &lecture10::floorFast::optimizedPath;
@@ -147,6 +150,8 @@ const char *trialName(RouteTrial trial)
 {
   switch (trial)
   {
+    case RouteTrial::Balanced: return lecture10::balanced::smoothVersion;
+    case RouteTrial::Sprint: return lecture10::sprint::smoothVersion;
 #ifdef HAVE_FLOOR_ROUTES
     case RouteTrial::Score: return lecture10::floorScore::smoothVersion;
     case RouteTrial::Fastest: return lecture10::floorFast::smoothVersion;
@@ -157,7 +162,7 @@ const char *trialName(RouteTrial trial)
     default: return "original";
   }
 }
-constexpr char firmwareVersion[] = "floor-slip-v1";
+constexpr char firmwareVersion[] = "floor-route-v3";
 floortrial::SlipScreen slipScreen;
 floortrial::BiasWindow floorBias;
 floortrial::Profile armedProfile{}, runProfile{};
@@ -1346,6 +1351,7 @@ void closedLoopTrajectory(bool newPress)
 {
   if (state == 0 && !newPress) return;
   if (state > 0 && newPress && (runTrial == RouteTrial::Envelope ||
+      runTrial == RouteTrial::Balanced || runTrial == RouteTrial::Sprint ||
       runTrial == RouteTrial::Score || runTrial == RouteTrial::Fastest))
   {
     trajectoryResult = "aborted: operator stop";
@@ -2691,6 +2697,16 @@ bool decodeExperiment(const char *buf)
       selectedTrial = RouteTrial::MatchedPivot;
       usb.send("% LQR matched pivot route selected; press start\r\n");
     }
+    else if (argLength == 14 && !strncmp(p, "route balanced", 14))
+    {
+      selectedTrial = RouteTrial::Balanced;
+      usb.send("% model-based minimum-score LQR trial selected; press start\r\n");
+    }
+    else if (argLength == 12 && !strncmp(p, "route sprint", 12))
+    {
+      selectedTrial = RouteTrial::Sprint;
+      usb.send("% model-based 10 s LQR trial selected; press start\r\n");
+    }
     else if ((argLength == 11 && !strncmp(p,"route score",11)) ||
              (argLength == 10 && !strncmp(p,"route fast",10)))
     {
@@ -2701,7 +2717,7 @@ bool decodeExperiment(const char *buf)
       usb.send("% generate floor_route_table.h from measured trials and rebuild first\r\n");
 #endif
     }
-    else usb.send("% usage: cal route smooth|pivot|score|fast\r\n");
+    else usb.send("% usage: cal route smooth|pivot|balanced|sprint|score|fast\r\n");
   }
   else if (strncmp(p, "controller", 10) == 0)
   {
@@ -2791,7 +2807,7 @@ bool decodeExperiment(const char *buf)
   else if (strncmp(p, "retrymag", 8) == 0)
     imu2.retryMag();
   else
-    usb.send("% cal commands: mag | noise | track | yaw | upside | lqrid | envelope | controller pid|lqr | route smooth|pivot | imu | gains left|right|yaw Kp Ki | stream [Hz] | stop | clear | status | log | retrymag\r\n");
+    usb.send("% cal commands: mag | noise | track | yaw | upside | lqrid | envelope | controller pid|lqr | route smooth|pivot|balanced|sprint|score|fast | imu | gains left|right|yaw Kp Ki | stream [Hz] | stop | clear | status | log | retrymag\r\n");
   return true;
 }
 

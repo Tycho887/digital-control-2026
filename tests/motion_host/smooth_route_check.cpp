@@ -1,14 +1,14 @@
 #include "lecture10_score.h"
 #include "smooth_route_table.h"
+#include "aggressive_route_table.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 
 using namespace lecture10;
 
-int main()
+void check(const SmoothPath &path)
 {
-  const auto &path = optimizedPath;
   const auto &last = path.knots[path.count-1];
   assert(path.knots[0].distance == 0 && path.knots[0].heading == 0);
   assert(last.speedSquared == 0 && last.curvature == 0 && std::abs(last.heading-path.exitBearing) < 1e-5);
@@ -63,5 +63,12 @@ int main()
   run = {};
   smoothCommand(path,run,1,NAN,0,0);
   assert(run.phase == InvalidInput);
-  std::puts("PASS smooth route geometry, progress, moving turns, stopping and deadline");
+}
+
+int main()
+{
+  check(optimizedPath);
+  check(balanced::optimizedPath);
+  check(sprint::optimizedPath);
+  std::puts("PASS baseline, balanced and sprint geometry, progress, moving turns, stopping and deadline");
 }

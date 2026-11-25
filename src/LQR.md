@@ -28,7 +28,7 @@ For a full-route run, add `--floor-error-cm 3.2` to a single-log analyzer invoca
 
 ## Moving-turn trajectory
 
-After uploading or power-cycling, press start to run the two moving turns with LQR. To verify the selection before driving, send `cal status` and look for `routeController=lqr-… routeShape=smooth-…`. In the completed log, phase 25 is the moving entry turn and phase 26 is the moving exit turn. Send `cal route pivot` for a comparison using the same gains and course, or `cal route smooth` to switch back. The original pivot-course runs are available with `cal controller pid` and `cal controller lqr`.
+After uploading or power-cycling, press start to run the balanced course. To verify the selection before driving, send `cal status` and look for `routeController=lqr-fbbf7fd75a routeShape=smooth-c8d07b5aea`. In the completed log, phase 25 is the moving entry turn and phase 26 is the moving exit turn. Select `cal route smooth` for the slower moving-turn baseline described below, or `cal route pivot` for its matched pivot comparison. The original pivot-course runs are available with `cal controller pid` and `cal controller lqr`.
 
 The supplied table commands a **parallel return at 180° from entry**. With a 0.50 m circle radius and a 0.30 m gap this takes a 72.54° clockwise turn from the exit tangent. For a floor marking with a 90° clockwise turn from the tangent, pass `--exit right-angle` to both design scripts and rebuild. That marking places the final straight at 162.54°. The smooth trial and its matched pivot trial score against the selected marking.
 
@@ -49,6 +49,33 @@ The search evaluated 84 candidates at straight and arc cruise speeds of 0.30 and
 
 Minimum simulated speed across the moving turns was 0.153 m/s. For floor comparisons, use the same physical marking and overhead measurement for both trials. The log analyzer reports the odometry score and minimum observed speed in phases 25 and 26. [Course and speed comparison](lqr_results/smooth/comparison.png) · [Optimization result](lqr_results/smooth/result.json)
 
+## Faster moving-turn trials
+
+The November 25 12:24:01 floor run completed the baseline in 21.504 s, with 4.38 cm peak estimated error and an onboard score of 25.88. Its highest sampled wheel request was 2.27 V and the encoder/IMU screen found no sustained disagreement in 21.32 s of coverage. This run establishes performance at the baseline speeds. Grip, wheel lift and stopping distance at the higher demands still need floor measurements.
+
+| Closed-loop simulation | Straight / arc cap (m/s) | Accel / brake cap (m/s²) | T (s) | Peak E (cm) | T + E | Minimum turn speed (m/s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 0.30 / 0.25 | 0.40 / 0.40 | 21.30 | 3.00 | 24.30 | 0.153 |
+| Baseline with stronger ramps | 0.30 / 0.25 | 1.25 / 1.25 | 20.87 | 3.00 | 23.88 | 0.153 |
+| Balanced | 0.85 / 0.45 | 1.50 / 1.25 | 11.22 | 4.92 | 16.13 | 0.165 |
+| Sprint | 0.85 / 0.60 | 1.50 / 1.25 | 9.89 | 8.50 | 18.39 | 0.165 |
+
+The optimizer varied the straight and arc speeds independently, the launch and braking ramps, the steering limits and both corner trims. Of 2,718 completed simulations, 1,277 maintained the baseline's minimum simulated turn speed. Balanced had the lowest T + E in that set. Sprint had the lowest T + E among those finishing within 10 s. Both use the parallel return, initial rest and final stop capture. The selected reference caps for yaw rate, yaw acceleration and lateral acceleration were 2.0 rad/s, 8.0 rad/s² and 1.0 m/s². [Course and speed comparison](lqr_results/aggressive/comparison.png) · [Limits, endpoint errors and simulation results](lqr_results/aggressive/result.json)
+
+The simulated peak wheel requests were 7.66 V for balanced and 7.76 V for sprint, both below the 9 V limit. The same model predicts 4.33 V for the baseline where the log shows 2.27 V. Use the floor voltage, speed and slip diagnostics to evaluate each trial. The model was fitted at low speed and assumes rolling contact.
+
+The firmware includes both tables. To regenerate them and build from the repository root, run
+
+```sh
+uv run --isolated --locked --python 3.12 python -B src/scripts/optimize_aggressive_route.py \
+  --outdir src/lqr_results/aggressive --header src/src/aggressive_route_table.h
+pio run -d src
+```
+
+1. Upload the build and check `cal status` for `firmware=floor-route-v3`. Use the floor envelope trials below to work up to the proposed speeds and check braking distance and turning grip on the course surface.
+2. Balanced is selected at boot. After another trial, reselect it while idle with `cal route balanced`. Check `routeShape=smooth-c8d07b5aea`, `routeController=lqr-fbbf7fd75a` and `stationary floor bias ready=1`, then press start. A second press or `cal stop` ends the run.
+3. Compare the finished run with `cal route smooth` from the same start mark. Score the onboard estimate and review encoder/IMU disagreements with `python src/scripts/floor_envelope.py score <log>`. For a 10 s trial, select `cal route sprint` and check `routeShape=smooth-83f4fb5247`.
+
 ## November 25 oscillation and exit alignment
 
 The 11:33:45 capture ran the first moving-turn LQR (`lqr-d06ea0dc8f`, `smooth-e7b9a90283`). From 17.955 to 20.634 s on the exit straight, the references were constant at 0.30 m/s and 0 rad/s. Fused speed ranged from 0.247 to 0.347 m/s and yaw rate from −1.27 to +1.31 rad/s. The wheel loops received yaw commands from −9.49 to +9.44 rad/s during that interval. The gyro and wheel feedback also contain the oscillation. Only one of 1,174 logged rows showed a wheel at its voltage limit. The 19 ms sampling interval limits frequency identification above 26.3 Hz. [Measured tracking and exit-straight detail](lqr_results/device-monitor-261125-113345_lqr.png)
@@ -60,7 +87,7 @@ The 11:33:45 capture ran the first moving-turn LQR (`lqr-d06ea0dc8f`, `smooth-e7
 
 Odometry displacement through the middle of each straight gives 162.89° between travel directions. The first route commanded 162.54° and finished with a heading estimate of 162.57°. Its onboard score was 22.30 s + 4.00 cm = 26.30 on that marking. The new default uses the parallel marking to address the reported angle. An overhead measurement of both straight directions can reveal any remaining heading bias or wheel slip.
 
-After uploading, `cal status` should report `lqr-fbbf7fd75a` and `smooth-19f2eb310c`. Run the analyzer on the next capture for the same steady-exit metrics and the angle between straight legs.
+After selecting the baseline with `cal route smooth`, `cal status` should report `lqr-fbbf7fd75a` and `smooth-19f2eb310c`. Run the analyzer on the next capture for the same steady-exit metrics and the angle between straight legs.
 
 ```sh
 uv run --isolated --locked --python 3.12 python src/scripts/lqr_data.py \
@@ -103,13 +130,13 @@ The baseline smooth path is 5.263 m long. With the 0.20 s initial rest and 0.60 
 
 ### Identify the firmware and selected experiment
 
-Send `cal status`. `firmware=floor-slip-v1` identifies the firmware image. `routeShape=smooth-19f2eb310c` is the default parallel-return course. After a successful `cal envelope` command, look for `routeShape=envelope calMode=envelope calArmed=1` before the button press. A completed envelope log contains `% Floor envelope straight`, `arc` or `blend` and a 10 ms log interval. The one-shot selection expires after that maneuver.
+Send `cal status`. The November 25 floor capture used `firmware=floor-slip-v1`. The current image reports `firmware=floor-route-v3` and boots with the balanced parallel-return course `routeShape=smooth-c8d07b5aea`. After a successful `cal envelope` command, look for `routeShape=envelope calMode=envelope calArmed=1` before the button press. A completed envelope log contains `% Floor envelope straight`, `arc` or `blend` and a 10 ms log interval. The one-shot selection expires after that maneuver.
 
 The November 25 12:02:37 capture contains the floor bias and smooth-launch headers from the preceding experiment firmware. It ran the baseline route at a 19 ms log interval. T was 21.615 s, onboard E was 3.55 cm, encoder travel was 5.270 m and fused travel was 5.303 m. Replaying the buffered encoder and IMU samples in 100 ms windows gives peak disagreements of 0.535 m/s² longitudinally and 0.171 rad/s in yaw. The proposed thresholds registered zero sustained events on this run.
 
 ### First session
 
-1. Build and upload. Place the robot on the course surface and leave it stationary. `cal status` reports `stationary floor bias ready=1` after two quiet half-second windows with fresh accelerometer samples, healthy gyro, still encoders and zero wheel drive. The first window measures forward bias and the second checks the mean residual. Motion restarts qualification. Press start to record a normal baseline route log. The buffered log records the applied bias and residual. The preparation time is outside T.
+1. Build and upload. Place the robot on the course surface and leave it stationary. `cal status` reports `stationary floor bias ready=1` after two quiet half-second windows with fresh accelerometer samples, healthy gyro, still encoders and zero wheel drive. The first window measures forward bias and the second checks the mean residual. Motion restarts qualification. Select `cal route smooth` and press start to record a baseline route log. The buffered log records the applied bias and residual. The preparation time is outside T.
 2. Measure the clear distance from the axle midpoint to the end of the available test lane. Verify clearance across the **whole swept area** for turns in both directions. Mark the starting axle position and stopping zone on the floor. If a camera is available, the 200 ms solid status LED pulse starts at log time zero.
 3. Send one command of the form `cal envelope SHAPE V A B R ALPHA CLEAR STOP`. V is cruise speed (m/s), A and B are positive acceleration and braking magnitudes (m/s²), R is signed radius in metres (positive left, negative right, zero for straight), and ALPHA is the yaw acceleration limit (rad/s²). CLEAR is available travel in metres. STOP is the conservative stopping distance at the requested speed. The firmware uses the larger of STOP and the calculated braking distance, plus 0.30 m of clearance. Supply measured space each time. It refuses profiles without room to accelerate and brake.
 4. For a **3 m clear lane**, start with `cal envelope straight 0.30 0.40 0.40 0 2.5 3.0 0.35`. The initial 0.35 m stopping allowance is provisional. Press once for one rise, cruise and brake cycle. A second press or `cal stop` stops the trial. A clearance brake, exhausted clearance, lost gyro or timeout has a distinct stop reason. Logs use format 4 at 100 Hz and can be retrieved with `log`. The 9 V wheel PI limit applies throughout. After the trial the next unarmed start runs the previously selected route.
@@ -137,7 +164,7 @@ pio run -d src
 
 For the camera-free fit, use a CSV with columns `log,outcome` and paths relative to the manifest. Outcomes are `clean`, `slip`, `lift`, `tracking`, `clearance` or `aborted`. Mark observed lift or path failures even when the IMU agrees with the wheels. The fit excludes suspect and inconclusive sensor-only runs. Keep three independent clean runs per selected boundary on a single surface, payload, controller and battery range. Speed and stopping travel come from the encoders, acceleration and braking from the accelerometer, yaw from the gyro, and lateral acceleration from the kinematic estimate |wheel speed × gyro yaw rate|. The fitted JSON labels these estimates and retains failed levels. The original camera-backed fit remains available with an additional `video` column and a calibrated trace for every row.
 
-The optimizer uses 85% of the measured limits, searches multiple cruise speeds and corner shapes, then checks the exported float knots between stations. It writes both candidate tables to `floor_route_table.h`. Upload the rebuild. Use `cal route smooth` for the original boot route, `cal route score` for the lowest simulated T + E, and `cal route fast` for the lowest simulated T. Each candidate uses its own measured launch cap and the same LQR gains. The simulation uses the preliminary plant fitted near baseline speeds, so assign promotion using the physical comparison.
+The optimizer uses 85% of the measured limits, searches multiple cruise speeds and corner shapes, then checks the exported float knots between stations. It writes both candidate tables to `floor_route_table.h`. Upload the rebuild. Use `cal route smooth` for the slower baseline route, `cal route score` for the lowest simulated T + E, and `cal route fast` for the lowest simulated T. Each candidate uses its own measured launch cap and the same LQR gains. The simulation uses the preliminary plant fitted near baseline speeds, so assign promotion using the physical comparison.
 
 Alternate the baseline and candidate runs at the same start mark. Run `python src/scripts/floor_envelope.py score route.log` to obtain onboard T, estimated E, estimated score and the slip screen. For repeat comparisons, supply a CSV with column `log` to `python src/scripts/floor_envelope.py compare routes.csv`. The output reports each run and the median and range per route version. Measured floor deviations can be supplied separately through the existing `lqr_data.py --floor-error-cm` option.
 
