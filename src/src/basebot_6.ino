@@ -47,7 +47,13 @@ void printStatus();
 #include "trajectory.h"
 #include "lecture10_score.h"
 #include "smooth_route_table.h"
+#if __has_include("floor_route_table.h")
+#include "floor_route_table.h"
+#define HAVE_FLOOR_ROUTES 1
+#endif
 #include "lqr_control.h"
+#include "floor_trial.h"
+#include "slip_screen.h"
 #include "tuning.h"
 
 // Linker heap bounds, used by the status command.
@@ -122,21 +128,41 @@ constexpr bool useLecture10Trajectory = true; // false selects the two-straight 
 constexpr auto lecture10Profile = lecture10::rampedFullRoute; // fullRoute replays cycle 2, arcTrial cycle 1
 lecture10::State lecture10Run;
 lqr::Controller routeLqr;
-enum class RouteTrial { OriginalPid, OriginalLqr, MatchedPivot, Smooth };
+enum class RouteTrial { OriginalPid, OriginalLqr, MatchedPivot, Smooth, Score, Fastest, Envelope };
 constexpr bool smoothRouteAvailable = useLecture10Trajectory && lecture10Profile.driveExit && useKfFeedback;
 constexpr RouteTrial bootTrial = smoothRouteAvailable ? RouteTrial::Smooth : RouteTrial::OriginalPid;
 RouteTrial selectedTrial = bootTrial, runTrial = bootTrial;
 float runExitBearing = lecture10::exitHeading, runExitCos = -1, runExitSin = 0;
 
+const lecture10::SmoothPath *trialPath(RouteTrial trial)
+{
+#ifdef HAVE_FLOOR_ROUTES
+  if (trial == RouteTrial::Score) return &lecture10::floorScore::optimizedPath;
+  if (trial == RouteTrial::Fastest) return &lecture10::floorFast::optimizedPath;
+#endif
+  return trial == RouteTrial::Smooth ? &lecture10::optimizedPath : nullptr;
+}
+
 const char *trialName(RouteTrial trial)
 {
   switch (trial)
   {
+#ifdef HAVE_FLOOR_ROUTES
+    case RouteTrial::Score: return lecture10::floorScore::smoothVersion;
+    case RouteTrial::Fastest: return lecture10::floorFast::smoothVersion;
+#endif
+    case RouteTrial::Envelope: return "envelope";
     case RouteTrial::MatchedPivot: return "matched-pivot";
     case RouteTrial::Smooth: return lecture10::smoothVersion;
     default: return "original";
   }
 }
+constexpr char firmwareVersion[] = "floor-slip-v1";
+floortrial::SlipScreen slipScreen;
+floortrial::BiasWindow floorBias;
+floortrial::Profile armedProfile{}, runProfile{};
+floortrial::Run envelopeRun;
+float runBiasOffset = 0, runBiasResidual = 0;
 bool runLqr = false; // captured at start, retained for log re-transmission
 float routePeakError = 0.0f, routeSeconds = 0.0f;
 float originCos = 1.0f, originSin = 0.0f;
@@ -250,6 +276,7 @@ enum CalMode : uint8_t
   CAL_YAW = 5,
   CAL_TURN_RATE = 6,
   CAL_LQR_ID = 7,
+  CAL_ENVELOPE = 8,
 };
 const char *calModeName(CalMode mode);
 
@@ -351,6 +378,10 @@ const int logBufferBytes = 495000; // leaves ~16 kB of the OCRAM heap free
 const int logsMax = logBufferBytes / sizeof(LogData);
 constexpr float captureDuration = useLecture10Trajectory ? lecture10::deadline : closedLoopConfig.duration();
 const int logDivider = tuning::logDivider(captureDuration, logsMax);
+constexpr unsigned envelopeLogDivider = 10;
+static_assert((logsMax-1)*envelopeLogDivider*sampleTimeUs >= floortrial::deadline*1e6f,
+              "envelope log must cover deadline");
+unsigned activeLogDivider = logDivider;
 static_assert((logsMax - 1) * sampleTimeUs * logDivider >= captureDuration * 1e6f,
               "Log buffer must cover the complete sequence plus margin");
 LogData * logs = (LogData*)malloc(logsMax * sizeof(LogData));
@@ -605,9 +636,10 @@ void printLog(bool manual)
   LogData * d = logs;
   Serial.print("% Basebot log for ");
   Serial.println(robot.getRobotName());
+  Serial.print("% Firmware "); Serial.println(firmwareVersion);
   Serial.println("% log format 4 (IMU + encoder estimator, no mag fusion, no covariance)");
   Serial.print("% Sample time ");  Serial.print(sampleTimeUs);
-  Serial.print(" us, log divider "); Serial.print(logDivider);
+  Serial.print(" us, log divider "); Serial.print(activeLogDivider);
   Serial.print(", gear ");  Serial.print(gear, 7);
   Serial.print(", wheel radius ");  Serial.print(wheelRadius, 7);
   Serial.print(" m, wheel base "); Serial.print(wheelBase, 7);
@@ -616,6 +648,16 @@ void printLog(bool manual)
   Serial.print(" each sized ");  Serial.print(sizeof(LogData)); Serial.println(" bytes");
   Serial.print("% Route outer controller ");
   Serial.println(runLqr ? lqr::version : "pid");
+  Serial.print("% Floor forward bias and validation residual (m/s^2)");
+  printLogValue(runBiasOffset); printLogValue(runBiasResidual); Serial.println();
+  if (runLqr)
+  {
+    Serial.print("% Wheel/IMU screen windows, covered s, gaps, peak accel, peak yaw, first accel and yaw event s (SI)");
+    for (float value : {float(slipScreen.windows),slipScreen.covered,float(slipScreen.gaps),
+                        slipScreen.peakAccel,slipScreen.peakYaw,slipScreen.firstAccel,slipScreen.firstYaw})
+      printLogValue(value);
+    Serial.println();
+  }
   if (routeSeconds > 0)
   {
     Serial.print("% Estimated route T(s) E(cm) T+E");
@@ -640,11 +682,22 @@ void printLog(bool manual)
       printLogValue(imuToBody[row][col]);
   Serial.println();
   Serial.print("% Trajectory result "); Serial.println(trajectoryResult);
-  if (useLecture10Trajectory)
+  if (runTrial == RouteTrial::Envelope)
   {
-    if (runTrial == RouteTrial::Smooth)
+    Serial.print("% Floor envelope ");
+    Serial.println(runProfile.shape == floortrial::Shape::Straight ? "straight" :
+                   runProfile.shape == floortrial::Shape::Arc ? "arc" : "blend");
+    Serial.print("% Profile speed, accel, brake, signed radius, yaw accel, clear and stopping distance (SI)");
+    for (float value : {runProfile.speed,runProfile.accel,runProfile.brake,runProfile.radius,
+                        runProfile.yawAccel,runProfile.clear,runProfile.stop}) printLogValue(value);
+    Serial.println();
+    Serial.println("% Phases 10 LED cue/rest, 30 acceleration, 31 cruise, 32 braking, 2 hold");
+  }
+  else if (useLecture10Trajectory)
+  {
+    if (trialPath(runTrial))
     {
-      Serial.print("% Trajectory Lecture 10 "); Serial.print(lecture10::smoothVersion);
+      Serial.print("% Trajectory Lecture 10 "); Serial.print(trialName(runTrial));
       Serial.println(": 10 rest, 20 entry, 25 moving entry turn, 22 arc, 26 moving exit turn, 24 exit, 2 stop capture");
     }
     else if (lecture10Profile.driveExit)
@@ -662,13 +715,17 @@ void printLog(bool manual)
     {
       Serial.print("% Exit length (m), exit heading (rad), arc cruise (m/s)");
       printLogValue(lecture10::exitDistance); printLogValue(runExitBearing);
-      printLogValue(lecture10Profile.arcSpeed); Serial.println();
+      printLogValue(trialPath(runTrial) ? trialPath(runTrial)->arcCruise : lecture10Profile.arcSpeed); Serial.println();
       Serial.println("% Route distance uses mean wheel travel from encoder columns 6-7; column 14 is the KF estimate");
     }
-    if (runTrial == RouteTrial::Smooth)
+    if (trialPath(runTrial))
     {
+      const auto &path = *trialPath(runTrial);
       Serial.print("% Moving turn distance intervals (entry start/end, exit start/end), m");
-      for (float boundary : lecture10::optimizedPath.boundaries) printLogValue(boundary);
+      for (float boundary : path.boundaries) printLogValue(boundary);
+      Serial.println();
+      Serial.print("% Smooth launch and braking limits (m/s^2)");
+      printLogValue(path.launchAccel); printLogValue(path.brakeLimit);
       Serial.println();
     }
     else
@@ -763,7 +820,7 @@ void printLog(bool manual)
   Serial.println("% 51 yaw rate used by KF gyro update (rad/s)");
   Serial.println("% 52-55 KF innovation (gyro, wheel v, wheel omega, reserved)");
   Serial.println("% 56 KF update mask (same bits as calibration column 4)");
-  Serial.println("% 57 diagnostic flags: bit0 KF feedback, bit1 KF healthy, bit2 AS5 valid, bit3 AS5 fresh, bit4 encoder fallback, bits5/6 wheel L/R saturation, bit7 heading saturation, bit8 yaw-rate saturation, bit9 gyro fresh, bit10 gyro offset done, bit11 gyro config valid, bit12 accel fresh, bit13 gyro saturated");
+  Serial.println("% 57 diagnostic flags: bit0 KF feedback, bit1 KF healthy, bit2 AS5 valid, bit3 AS5 fresh, bit4 encoder fallback, bits5/6 wheel L/R saturation, bit7 heading saturation, bit8 yaw-rate saturation, bit9 gyro fresh, bit10 gyro offset done, bit11 gyro config valid, bit12 accel fresh, bit13 gyro saturated, bits14/15 sustained wheel/IMU accel/yaw disagreement");
   Serial.println("% 58-60 gyro raw (x,y,z) (deg/s, offset-corrected)");
   Serial.println("% 61-63 accel raw (x,y,z) (g)");
   Serial.println("% 64 total angle (rad, unwrapped since start)");
@@ -873,16 +930,21 @@ void printStatus()
   unsigned long heapFree = 0;
   if (__brkval != nullptr)
     heapFree = (unsigned long)((char *)&_heap_end - __brkval);
+  const RouteTrial trial = state > 0 ? runTrial :
+      (calArmed && calMode == CAL_ENVELOPE ? RouteTrial::Envelope : selectedTrial);
   int n = snprintf(msg, sizeof(msg),
-      "%% status state=%d calState=%d logs=%d/%d logPending=%d calPending=%d "
+      "%% status firmware=%s state=%d calState=%d logs=%d/%d logPending=%d calPending=%d "
       "usb=%d dtr=%d heap=%lu truncated=%d live=%d routeController=%s routeShape=%s calMode=%s calArmed=%d\r\n",
-      state, calState, logsCnt, logsMax,
+      firmwareVersion, state, calState, logsCnt, logsMax,
       logPending ? 1 : 0, calPending ? 1 : 0,
       usb.usbIsUp ? 1 : 0, Serial ? 1 : 0, heapFree,
       logTruncated ? 1 : 0, liveLogEnabled ? 1 : 0,
-      selectedTrial == RouteTrial::OriginalPid ? "pid" : lqr::version, trialName(selectedTrial), calModeName(calMode), calArmed ? 1 : 0);
+      trial == RouteTrial::OriginalPid ? "pid" : lqr::version, trialName(trial), calModeName(calMode), calArmed ? 1 : 0);
   if (n > 0)
     usb.send(msg);
+  snprintf(msg, sizeof(msg), "%% stationary floor bias ready=%d offset=%.3f residual=%.3f m/s^2\r\n",
+           floorBias.ready, floorBias.offset, floorBias.residual);
+  usb.send(msg);
 }
 
 /**
@@ -932,6 +994,20 @@ bool start()
     }
     return false;
   }
+  const bool envelope = calArmed && calMode == CAL_ENVELOPE;
+  constexpr bool useFloorBias = useLecture10Trajectory && useKfFeedback;
+  if (useFloorBias && (!floorBias.ready || micros()-floorBias.last > 20000u))
+  {
+    usb.send("% place robot still on course for two quiet half-second windows, then press start\r\n");
+    return false;
+  }
+  if (useFloorBias)
+  {
+    kfAccelBias = runBiasOffset = floorBias.offset;
+    runBiasResidual = floorBias.residual;
+    kfAccelCalDone = true;
+  }
+  floorBias = {};
   logTruncated = false;
   // The standard log shares the buffer with calibration captures.
   calArmed = false;
@@ -948,13 +1024,16 @@ bool start()
   computedControl[0] = 0.0f;
   computedControl[1] = 0.0f;
   captureStartUs = micros();
-  runTrial = selectedTrial;
+  runTrial = envelope ? RouteTrial::Envelope : selectedTrial;
+  activeLogDivider = envelope ? envelopeLogDivider : logDivider;
+  if (envelope) { runProfile = armedProfile; envelopeRun = {}; }
   runLqr = runTrial != RouteTrial::OriginalPid && useLecture10Trajectory && useKfFeedback;
-  runExitBearing = (runTrial == RouteTrial::Smooth || runTrial == RouteTrial::MatchedPivot) ?
-                   lecture10::optimizedPath.exitBearing : lecture10::exitHeading;
+  runExitBearing = trialPath(runTrial) ? trialPath(runTrial)->exitBearing :
+                   runTrial == RouteTrial::MatchedPivot ? lecture10::optimizedPath.exitBearing : lecture10::exitHeading;
   runExitCos = cosf(runExitBearing);
   runExitSin = sinf(runExitBearing);
   routeLqr = {};
+  slipScreen = {};
   routePeakError = routeSeconds = 0;
   originCos = cosf(poseHeading);
   originSin = sinf(poseHeading);
@@ -993,8 +1072,7 @@ bool start()
   kfGyroYawInput = 0.0f;
   desiredYawRate = 0.0f;
   // A run starts with clean motion states and a clean residual accelerometer
-  // bias. The stationary startup average (kfAccelBias) is measured at
-  // power-on and kept so the offset is not re-learned as b_a. The
+  // bias. With KF feedback the stationary floor validation supplies the offset. The
   // dead-reckoned heading stays.
   estimator.v = 0.0f;
   estimator.omega = 0.0f;
@@ -1267,6 +1345,13 @@ bool gyroFeedbackReady()
 void closedLoopTrajectory(bool newPress)
 {
   if (state == 0 && !newPress) return;
+  if (state > 0 && newPress && (runTrial == RouteTrial::Envelope ||
+      runTrial == RouteTrial::Score || runTrial == RouteTrial::Fastest))
+  {
+    trajectoryResult = "aborted: operator stop";
+    finished();
+    return;
+  }
 
   if (state > 0 && runLqr && (!isfinite(estimator.v) || !isfinite(estimator.omega) || !isfinite(poseHeading)))
   {
@@ -1299,19 +1384,49 @@ void closedLoopTrajectory(bool newPress)
     return;
   }
 
-  const float elapsed = (micros() - captureStartUs) * 1e-6f;
+  const uint32_t nowUs = micros();
+  const float elapsed = (nowUs - captureStartUs) * 1e-6f;
   if (useLecture10Trajectory)
   {
     // start() zeros both counters. The raw left encoder decreases going forward.
     const float routeDistance = lecture10Profile.driveExit ?
         (float(encoder.encoder[1]) - float(encoder.encoder[0])) * PI * wheelRadius /
             (gear * encoder.pulsPerRev) : distA;
+    if (runLqr)
+    {
+      const float metresPerCount = 2*PI*wheelRadius/(gear*encoder.pulsPerRev);
+      const float left = -float(encoder.encoder[0])*metresPerCount;
+      const float right = float(encoder.encoder[1])*metresPerCount;
+      bool valid = kfAccelCalDone && nowUs-imu2.accelTimestampUs <= 10000u &&
+                   nowUs-kfGyroTimestampUs <= 10000u;
+      for (float component : imu2.gyro) valid &= fabsf(component) < 990.f;
+      slipScreen.sample(nowUs-captureStartUs, .5f*(right+left), (right-left)/wheelBase,
+                        kfForwardAccelInput, kfGyroYawInput, valid);
+    }
+    if (runTrial == RouteTrial::Envelope)
+    {
+      const float wheelSpeed = .5f*(controlFeedback[0]+controlFeedback[1])*wheelRadius/gear;
+      const float stoppingSpeed = fmaxf(fabsf(estimator.v), fabsf(wheelSpeed));
+      const auto ref = envelopeRun.update(runProfile, elapsed, routeDistance, stoppingSpeed, estimator.omega);
+      if (envelopeRun.result)
+      {
+        trajectoryResult = envelopeRun.result;
+        finished();
+        return;
+      }
+      state = envelopeRun.phase;
+      desiredValue = ref.velocity;
+      desiredYawRate = ref.yawRate;
+      desiredHeading = wrapAngle(poseStartTheta + ref.heading);
+      return;
+    }
     if (lecture10Profile.driveExit)
       routePeakError = fmaxf(routePeakError, lecture10::markingError(
           originCos * pose[0] + originSin * pose[1], originCos * pose[1] - originSin * pose[0],
           runExitCos, runExitSin));
-    const auto ref = runTrial == RouteTrial::Smooth ?
-        lecture10::smoothCommand(lecture10::optimizedPath, lecture10Run, elapsed, routeDistance,
+    const auto *path = trialPath(runTrial);
+    const auto ref = path ?
+        lecture10::smoothCommand(*path, lecture10Run, elapsed, routeDistance,
                                  estimator.v, estimator.omega) :
         lecture10::lecture10TrajectoryCommand(lecture10Run, elapsed, routeDistance,
             poseHeadingTotal - poseStartHeadingTotal, estimator.omega, lecture10Profile, runExitBearing);
@@ -1616,6 +1731,15 @@ void estimatorUpdate()
   static uint32_t lastAccelUs = 0;
   const bool accelNew = imu2.accelTimestampUs != lastAccelUs;
   lastAccelUs = imu2.accelTimestampUs;
+  static int32_t previousLeft = 0, previousRight = 0;
+  const bool still = state == 0 && calState == 0 && motor.motorVoltage[0] == 0 && motor.motorVoltage[1] == 0 &&
+      motor.getPWMRequest(0) == 0 && motor.getPWMRequest(1) == 0 &&
+      previousLeft == encoder.encoder[0] && previousRight == encoder.encoder[1] &&
+      gyroFeedbackReady() && hypotf(hypotf(imu2.gyro[0],imu2.gyro[1]),imu2.gyro[2]) < 3;
+  previousLeft = encoder.encoder[0];
+  previousRight = encoder.encoder[1];
+  if (!still || nowUs - imu2.accelTimestampUs > 20000u) floorBias = {};
+  else if (accelNew) floorBias.sample(imu2.accelTimestampUs, aRaw);
   if (!kfAccelCalDone && accelNew &&
       !(calState > 0 && calMode == CAL_TURN_RATE))
   {
@@ -1764,6 +1888,8 @@ void updateLog()
     for (int k = 0; k < 3; k++)
       if (fabsf(imu2.gyro[k]) >= 0.99f * 1000.0f)
         diagnosticFlags |= LOG_GYRO_SATURATED;
+    if (slipScreen.accelStreak >= 2) diagnosticFlags |= 1u << 14;
+    if (slipScreen.yawStreak >= 2) diagnosticFlags |= 1u << 15;
     logs[logsCnt].diagnosticFlags = diagnosticFlags;
 
     logsCnt++;
@@ -1820,6 +1946,7 @@ const char * calModeName(CalMode mode)
 {
   switch (mode)
   {
+    case CAL_ENVELOPE: return "envelope";
     case CAL_LQR_ID: return "lqrid";
     case CAL_MAG: return "mag";
     case CAL_NOISE: return "noise";
@@ -1870,7 +1997,7 @@ bool calStart(CalMode mode)
     usb.send("% calibration blocked: previous capture pending; send 'cal log' or 'cal clear' first\r\n");
     return false;
   }
-  if ((mode == CAL_YAW || mode == CAL_LQR_ID) && !gyroFeedbackReady())
+  if ((mode == CAL_YAW || mode == CAL_LQR_ID || mode == CAL_ENVELOPE) && !gyroFeedbackReady())
   {
     usb.send("% calibration refused: gyro configuration/calibration/freshness unavailable\r\n");
     return false;
@@ -1890,12 +2017,14 @@ bool calStart(CalMode mode)
   resetWheelControl();
 
   if (mode == CAL_TRACK or mode == CAL_UPSIDE_DOWN or mode == CAL_YAW or
-      mode == CAL_TURN_RATE or mode == CAL_LQR_ID)
+      mode == CAL_TURN_RATE or mode == CAL_LQR_ID or mode == CAL_ENVELOPE)
   {
     calState = 0;
     calArmed = true;
     calPhase = 0;
-    if (mode == CAL_LQR_ID)
+    if (mode == CAL_ENVELOPE)
+      usb.send("% envelope armed: place on course, press once for one encoder/IMU trial\r\n");
+    else if (mode == CAL_LQR_ID)
       usb.send("% cal lqrid armed: clear the floor, then press start\r\n");
     else if (mode == CAL_TRACK)
       usb.send("% cal track armed: clear the floor, then press start\r\n");
@@ -2001,6 +2130,12 @@ void calFinish()
 
 void calStop()
 {
+  if (state > 0)
+  {
+    trajectoryResult = "aborted: operator stop";
+    finished();
+    return;
+  }
   bool wasStreaming = streamActive;
   streamActive = false;
   calArmed = false;
@@ -2242,7 +2377,7 @@ void printMagProbeSummary()
 
 void printCalLog(bool manual = false)
 {
-  if (calState > 0)
+  if (state > 0 || calState > 0)
   {
     usb.send("% Calibration capture in progress; request log after it finishes.\r\n");
     return;
@@ -2398,9 +2533,9 @@ void printCalLog(bool manual = false)
 
 void clearCalLog()
 {
-  if (calState > 0)
+  if (calState > 0 || calArmed)
   {
-    usb.send("% cal clear refused: capture active\r\n");
+    usb.send("% cal clear refused: stop the armed or active capture first\r\n");
     return;
   }
   calPending = false;
@@ -2525,7 +2660,22 @@ bool decodeExperiment(const char *buf)
   while (*p == ' ')
     p++;
   const size_t argLength = strcspn(p, "\r\n");
-  if (strncmp(p, "route", 5) == 0)
+  if (strncmp(p, "envelope", 8) == 0)
+  {
+    floortrial::Profile profile{};
+    char shape[10], extra;
+    int count = sscanf(p+8, "%9s %f %f %f %f %f %f %f %c", shape, &profile.speed,
+                       &profile.accel,&profile.brake,&profile.radius,&profile.yawAccel,&profile.clear,
+                       &profile.stop,&extra);
+    if (count == 8 && !strcmp(shape,"arc")) profile.shape = floortrial::Shape::Arc;
+    else if (count == 8 && !strcmp(shape,"blend")) profile.shape = floortrial::Shape::Blend;
+    else if (count != 8 || strcmp(shape,"straight")) count = 0;
+    if (calArmed) usb.send("% already armed; cal stop before replacing a trial\r\n");
+    else if (!smoothRouteAvailable || count != 8 || !profile.valid())
+      usb.send("% usage: cal envelope straight|arc|blend speed accel brake signedRadius yawAccel clearM stopM; allow braking room\r\n");
+    else if (calStart(CAL_ENVELOPE)) armedProfile = profile;
+  }
+  else if (strncmp(p, "route", 5) == 0)
   {
     if (state > 0 || calState > 0 || calArmed)
       usb.send("% select route while idle and disarmed\r\n");
@@ -2541,7 +2691,17 @@ bool decodeExperiment(const char *buf)
       selectedTrial = RouteTrial::MatchedPivot;
       usb.send("% LQR matched pivot route selected; press start\r\n");
     }
-    else usb.send("% usage: cal route smooth|pivot\r\n");
+    else if ((argLength == 11 && !strncmp(p,"route score",11)) ||
+             (argLength == 10 && !strncmp(p,"route fast",10)))
+    {
+#ifdef HAVE_FLOOR_ROUTES
+      selectedTrial = argLength == 11 ? RouteTrial::Score : RouteTrial::Fastest;
+      usb.send("% measured-envelope LQR course selected; press start\r\n");
+#else
+      usb.send("% generate floor_route_table.h from measured trials and rebuild first\r\n");
+#endif
+    }
+    else usb.send("% usage: cal route smooth|pivot|score|fast\r\n");
   }
   else if (strncmp(p, "controller", 10) == 0)
   {
@@ -2621,11 +2781,17 @@ bool decodeExperiment(const char *buf)
   else if (strncmp(p, "status", 6) == 0)
     printStatus();
   else if (strncmp(p, "log", 3) == 0)
-    printCalLog(true);
+  {
+    if (calArmed && calMode == CAL_ENVELOPE)
+      usb.send("% envelope trial armed; capture starts on the next press\r\n");
+    else if (calMode == CAL_NONE && runTrial == RouteTrial::Envelope && logsCnt > 0)
+      printLog(true);
+    else printCalLog(true);
+  }
   else if (strncmp(p, "retrymag", 8) == 0)
     imu2.retryMag();
   else
-    usb.send("% cal commands: mag | noise | track | yaw | upside | lqrid | controller pid|lqr | route smooth|pivot | imu | gains left|right|yaw Kp Ki | stream [Hz] | stop | clear | status | log | retrymag\r\n");
+    usb.send("% cal commands: mag | noise | track | yaw | upside | lqrid | envelope | controller pid|lqr | route smooth|pivot | imu | gains left|right|yaw Kp Ki | stream [Hz] | stop | clear | status | log | retrymag\r\n");
   return true;
 }
 
@@ -2674,7 +2840,7 @@ void loop ( void )
       {
         calTick();
       }
-      else if (calArmed && newPress)
+      else if (calArmed && newPress && calMode != CAL_ENVELOPE)
       {
         calBeginMotion();
         calTick();
@@ -2693,7 +2859,7 @@ void loop ( void )
       }
       motor.tick();
       if (state > 0) sampleWheelMagnetics();
-      if (logTickCnt % logDivider == 0)
+      if (logTickCnt % activeLogDivider == 0)
         updateLog();
       logTickCnt++;
       if (state > 0 and liveLogEnabled and
@@ -2703,7 +2869,9 @@ void loop ( void )
         updateCalLog();
       calTickCnt++;
       streamTick();
-      robot.tick();   
+      robot.tick();
+      // Visible sync pulse begins at the capture origin and ends at motion release.
+      if (state > 0) digitalWriteFast(PIN_LED_STATUS, micros()-captureStartUs < 200000u);
       display.tick(); 
     }
     usb.tick(); 

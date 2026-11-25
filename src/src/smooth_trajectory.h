@@ -14,6 +14,9 @@ struct SmoothPath
   unsigned count;
   float boundaries[4]; // distance at the four joins of straight/blend/arc/blend/straight
   float exitBearing;
+  float launchAccel = brakingAccel;
+  float brakeLimit = brakingAccel;
+  float arcCruise = rampedFullRoute.arcSpeed;
 };
 
 inline Reference smoothCommand(const SmoothPath &path, State &run, float elapsed,
@@ -55,7 +58,7 @@ inline Reference smoothCommand(const SmoothPath &path, State &run, float elapsed
   const float heading = a.heading + fraction*(b.heading-a.heading);
   const float curvature = a.curvature + fraction*(b.curvature-a.curvature);
   const float targetSpeed = sqrtf(fmaxf(0, a.speedSquared + fraction*(b.speedSquared-a.speedSquared)));
-  const float v = fminf(targetSpeed, brakingAccel*(elapsed-initialRest));
+  const float v = fminf(targetSpeed, path.launchAccel*(elapsed-initialRest));
   return {v, v*curvature, heading};
 }
 }

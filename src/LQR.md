@@ -94,3 +94,55 @@ uv run --isolated --locked --python 3.12 python src/scripts/design_route_lqr.py 
 
 uv run --isolated --locked --python 3.12 python tests/motion_host/test_route_lqr.py
 ```
+
+## Floor experiment and faster route trials
+
+The pre-experiment firmware is checkpoint `a7db06d`. Its 11:42:17 capture ran the parallel return in 18.905 s. Peak sampled wheel request was 3.14 V, with zero logged wheel saturation. Fused exit-straight yaw-rate RMS error was 0.047 rad/s. The wheels recorded 5.277 m while fused travel was 3.485 m. The forward acceleration fed to the estimator during initial rest had a median of −4.38 m/s². The onboard peak error was 47.91 cm. Integrating the wheel increments with logged heading gives 3.17 cm. Both estimates need the floor measurement.
+
+The baseline smooth path is 5.263 m long. With the 0.20 s initial rest and 0.60 s stop capture, a 10 s route requires 0.572 m/s average while moving. A kinematic calculation on that path gives 9.31 s at 0.85 m/s straight, 0.65 m/s arc, 1.5 m/s² acceleration and braking, 2 rad/s yaw and 8 rad/s² yaw acceleration. These values illustrate the timing target. Use the floor measurements below to set the robot's operating limits.
+
+### Identify the firmware and selected experiment
+
+Send `cal status`. `firmware=floor-slip-v1` identifies the firmware image. `routeShape=smooth-19f2eb310c` is the default parallel-return course. After a successful `cal envelope` command, look for `routeShape=envelope calMode=envelope calArmed=1` before the button press. A completed envelope log contains `% Floor envelope straight`, `arc` or `blend` and a 10 ms log interval. The one-shot selection expires after that maneuver.
+
+The November 25 12:02:37 capture contains the floor bias and smooth-launch headers from the preceding experiment firmware. It ran the baseline route at a 19 ms log interval. T was 21.615 s, onboard E was 3.55 cm, encoder travel was 5.270 m and fused travel was 5.303 m. Replaying the buffered encoder and IMU samples in 100 ms windows gives peak disagreements of 0.535 m/s² longitudinally and 0.171 rad/s in yaw. The proposed thresholds registered zero sustained events on this run.
+
+### First session
+
+1. Build and upload. Place the robot on the course surface and leave it stationary. `cal status` reports `stationary floor bias ready=1` after two quiet half-second windows with fresh accelerometer samples, healthy gyro, still encoders and zero wheel drive. The first window measures forward bias and the second checks the mean residual. Motion restarts qualification. Press start to record a normal baseline route log. The buffered log records the applied bias and residual. The preparation time is outside T.
+2. Measure the clear distance from the axle midpoint to the end of the available test lane. Verify clearance across the **whole swept area** for turns in both directions. Mark the starting axle position and stopping zone on the floor. If a camera is available, the 200 ms solid status LED pulse starts at log time zero.
+3. Send one command of the form `cal envelope SHAPE V A B R ALPHA CLEAR STOP`. V is cruise speed (m/s), A and B are positive acceleration and braking magnitudes (m/s²), R is signed radius in metres (positive left, negative right, zero for straight), and ALPHA is the yaw acceleration limit (rad/s²). CLEAR is available travel in metres. STOP is the conservative stopping distance at the requested speed. The firmware uses the larger of STOP and the calculated braking distance, plus 0.30 m of clearance. Supply measured space each time. It refuses profiles without room to accelerate and brake.
+4. For a **3 m clear lane**, start with `cal envelope straight 0.30 0.40 0.40 0 2.5 3.0 0.35`. The initial 0.35 m stopping allowance is provisional. Press once for one rise, cruise and brake cycle. A second press or `cal stop` stops the trial. A clearance brake, exhausted clearance, lost gyro or timeout has a distinct stop reason. Logs use format 4 at 100 Hz and can be retrieved with `log`. The 9 V wheel PI limit applies throughout. After the trial the next unarmed start runs the previously selected route.
+5. Use floor marks to check actual stopping room. The trial report includes encoder travel from the brake command to rest. Wheel spin and locked-wheel sliding can bias that estimate. For a higher speed, initially budget at least the longest clean previous stop distance multiplied by the squared ratio of new to old speed. Keep extra room where braking or surface conditions vary. Increase **one demand by approximately 20% per level**. Use separate sweeps for speed, launch acceleration and braking. Shorten the test or lower the demand if the available space limits the run.
+6. At the tested baseline arc speed, use `cal envelope arc 0.25 0.40 0.40 0.50 2.5 3.0 0.35` and repeat with radius −0.50. The arc accelerates and brakes while steering. Use `blend` for a moving entry into and exit from a tighter turn. Start at lower speed when reducing radius, for example `cal envelope blend 0.15 0.40 0.40 0.25 2.5 3.0 0.35`, then repeat on the other side. Test yaw slew separately from speed. Use measured limits and stopping allowances for subsequent levels.
+7. Obtain **three clean independent runs at each selected boundary**, including both arc and blend directions. Inspect the encoder/IMU disagreement report, visible tracking, wheel lift and stopping room. Interrupt on visible lift, persistent slip, loss of tracking or insufficient space. Have an observer watch the wheels from the side. The firmware cannot infer incipient wheel lift from the axle encoders. Record the first failed setting and return to the prior clean level.
+
+### Analyze the floor data
+
+The camera-free screen compares mean forward wheel acceleration with the body-forward, stationary-bias-corrected accelerometer, and differential wheel yaw rate with the mapped gyro. The board integrates IMU readings over the same 100 ms windows as encoder travel. Two consecutive windows exceeding 0.60 m/s² on the acceleration channel or 0.25 rad/s on the yaw channel flag suspected slip. The run header records peak discrepancies, coverage, gaps and the first event times. Bits 14 and 15 in diagnostic column 57 mark sustained acceleration and yaw disagreements. The thresholds are provisional, selected from one low-speed floor run. The screen is diagnostic and leaves the control law unchanged.
+
+Constant equal wheel spin, some lateral drift, and slip below threshold can escape detection. Tilt, vibration, a wheel-radius or track-width error, and sensor delay can cause a mismatch. The board and analyzer use the raw projected gyro and bias-corrected accelerometer inputs before wheel fusion. Physical peak route error and wheel lift still require independent observations.
+
+Run from the repository root. For the locked Python environment, invoke each script with `uv run --isolated --locked --python 3.12 python` in place of `python`. Replace the example paths with the actual captures and traces. Append `#2`, etc. to a monitor filename to select a particular buffered run.
+
+```sh
+python src/scripts/lqr_data.py src/logs/device-monitor-261125-114217.log --outdir /tmp/baseline
+python src/scripts/floor_envelope.py screen src/logs/device-monitor-261125-120237.log
+python src/scripts/floor_envelope.py trial session.log
+python src/scripts/floor_envelope.py fit trials.csv --out floor-limits.json
+python src/scripts/optimize_smooth_route.py --envelope floor-limits.json --exit parallel \
+  --outdir /tmp/faster-route --header src/src/floor_route_table.h
+pio run -d src
+```
+
+For the camera-free fit, use a CSV with columns `log,outcome` and paths relative to the manifest. Outcomes are `clean`, `slip`, `lift`, `tracking`, `clearance` or `aborted`. Mark observed lift or path failures even when the IMU agrees with the wheels. The fit excludes suspect and inconclusive sensor-only runs. Keep three independent clean runs per selected boundary on a single surface, payload, controller and battery range. Speed and stopping travel come from the encoders, acceleration and braking from the accelerometer, yaw from the gyro, and lateral acceleration from the kinematic estimate |wheel speed × gyro yaw rate|. The fitted JSON labels these estimates and retains failed levels. The original camera-backed fit remains available with an additional `video` column and a calibrated trace for every row.
+
+The optimizer uses 85% of the measured limits, searches multiple cruise speeds and corner shapes, then checks the exported float knots between stations. It writes both candidate tables to `floor_route_table.h`. Upload the rebuild. Use `cal route smooth` for the original boot route, `cal route score` for the lowest simulated T + E, and `cal route fast` for the lowest simulated T. Each candidate uses its own measured launch cap and the same LQR gains. The simulation uses the preliminary plant fitted near baseline speeds, so assign promotion using the physical comparison.
+
+Alternate the baseline and candidate runs at the same start mark. Run `python src/scripts/floor_envelope.py score route.log` to obtain onboard T, estimated E, estimated score and the slip screen. For repeat comparisons, supply a CSV with column `log` to `python src/scripts/floor_envelope.py compare routes.csv`. The output reports each run and the median and range per route version. Measured floor deviations can be supplied separately through the existing `lqr_data.py --floor-error-cm` option.
+
+### Optional camera measurement
+
+Export a calibrated axle trace from the video tracker as CSV with columns `t_s,x_m,y_m,heading_deg`. Set zero time at LED onset, use metres in the floor plane and counterclockwise heading from +x. Use the axle midpoint and fixed marking coordinates, with +x along the entry straight and +y toward the return. This preserves a physical starting-position error in the course score. For example, track a marker over the axle midpoint and a second marker along the forward centerline. Use the first marker for x and y, and compute heading in degrees from atan2 of the forward marker’s y and x offsets. Correct for marker height when calibrating an oblique camera. Include frames from the pulse through full stop at 30 fps or faster. Keep one synchronized overhead trace per run.
+
+Supply the video CSV as a second argument to `trial` or `score`, or add a `video` column to every row for `fit` or `compare`. The camera-backed score uses axle positions in marking coordinates for physical peak error.

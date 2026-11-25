@@ -50,7 +50,7 @@ def read_capture(path):
     ends = starts[1:] + [len(raw)]
     block = raw[starts[index]:ends[index]]
     ident = block.startswith("% CAL lqrid")
-    if not ident and "% Trajectory Lecture 10" not in block:
+    if not ident and "% Trajectory Lecture 10" not in block and "% Floor envelope " not in block:
         raise ValueError(f"{path}: expected a Lecture 10 route or cal lqrid")
     footer = re.search(r"^% sent (\d+) (?:log|cal) lines", block, re.M)
     if not footer:
@@ -105,12 +105,26 @@ def estimated_course_score(c):
     for line in c.header.splitlines():
         if line.startswith("% Estimated route T(s) E(cm) T+E"):
             return tuple(map(float, line.split()[-3:]))
-    entry, radius, gap, _ = header_numbers(c, "% Entry, radius")
-    exit_length, exit_bearing, _ = header_numbers(c, "% Exit length")
     # Pose is stored in absolute heading axes, with the origin reset at run start.
     angle = c.rows[0, 34] - c.rows[0, 63]
     x, y = c.rows[:, 10:12].T
     x, y = np.cos(angle)*x + np.sin(angle)*y, -np.sin(angle)*x + np.cos(angle)*y
+    error_cm = marking_error_cm(c, x, y)
+    # Old format has no finish timestamp. Last row precedes finish by < 1 log period.
+    time_s = c.t[-1]
+    return time_s, error_cm, time_s + error_cm
+
+
+def wheel_travel(c):
+    match = re.search(r"gear ([\d.]+), wheel radius ([\d.]+) m, wheel base [\d.]+ m, PPR (\d+)", c.header)
+    gear, radius, ppr = map(float, match.groups())
+    counts = c.rows[:, 5:7]
+    return (counts-counts[0]) * (2*np.pi*radius/(gear*ppr))
+
+
+def marking_error_cm(c, x, y):
+    entry, radius, gap, _ = header_numbers(c, "% Entry, radius")
+    exit_length, exit_bearing, _ = header_numbers(c, "% Exit length")
     half_gap = gap/2
     offset = np.sqrt(radius**2 - half_gap**2)
     dx, dy = x-entry-offset, y-half_gap
@@ -121,10 +135,7 @@ def estimated_course_score(c):
     exit_error = np.hypot(ex-along*ux, ey-along*uy)
     arc_error = abs(np.hypot(dx, dy) - radius)
     arc_error[(dx < 0) & (abs(dy)*offset < -dx*half_gap)] = np.inf
-    error_cm = 100*np.min([entry_error, exit_error, arc_error], axis=0).max()
-    # Old format has no finish timestamp. Last row precedes finish by < 1 log period.
-    time_s = c.t[-1]
-    return time_s, error_cm, time_s + error_cm
+    return 100*np.min([entry_error, exit_error, arc_error], axis=0).max()
 
 
 def steady_cruise(c, phase):
@@ -190,6 +201,12 @@ def inspect(c, outdir, floor_error=None):
         print(f"  Last capture {t[-1]:.3f} s; final speed {c.y[-1,0]:.3f} m/s")
         if (score := estimated_course_score(c)) is not None:
             print("  Estimated full route T %.3f s + E %.2f cm = %.2f" % score)
+            wheel_s = wheel_travel(c).mean(axis=1)
+            mid_heading = .5*(c.rows[1:,63]+c.rows[:-1,63])
+            wheel_x, wheel_y = np.cumsum(np.diff(wheel_s)*[np.cos(mid_heading),np.sin(mid_heading)],axis=1)
+            wheel_e = marking_error_cm(c,np.r_[0,wheel_x],np.r_[0,wheel_y])
+            print(f"  Travel: encoders {wheel_s[-1]:.3f} m, fused {c.rows[-1,13]:.3f} m;"
+                  f" encoder + logged heading peak error {wheel_e:.2f} cm")
             if floor_error is not None:
                 print(f"  Floor score {score[0]:.3f} s + {floor_error:.2f} cm = {score[0]+floor_error:.2f}")
         for phase in dict.fromkeys(c.phase):

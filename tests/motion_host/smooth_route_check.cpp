@@ -20,7 +20,7 @@ int main()
     float swept = .5f*(a.curvature+b.curvature)*(b.distance-a.distance);
     assert(std::abs(b.heading-a.heading-swept) < .005f);
     float accel = (b.speedSquared-a.speedSquared)/(2*(b.distance-a.distance));
-    assert(std::abs(accel) <= brakingAccel + 1e-4f);
+    assert(accel <= path.launchAccel + 1e-4f && -accel <= path.brakeLimit + 1e-4f);
   }
   const float ux = std::cos(path.exitBearing), uy = std::sin(path.exitBearing);
   float goalX = entryDistance + exitDistance*ux, goalY = gap + exitDistance*uy;

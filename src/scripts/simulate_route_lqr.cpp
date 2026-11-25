@@ -142,6 +142,7 @@ int main(int argc, char **argv)
     if (!(std::cin >> bearing >> count)) return 2;
     std::vector<lecture10::PathKnot> points(count);
     lecture10::SmoothPath path{points.data(), count, {}, bearing};
+    if (!(std::cin >> path.launchAccel >> path.brakeLimit >> path.arcCruise)) return 2;
     for (float &d : path.boundaries) if (!(std::cin >> d)) return 2;
     for (auto &pt : points)
       if (!(std::cin >> pt.distance >> pt.heading >> pt.curvature >> pt.speedSquared)) return 2;
