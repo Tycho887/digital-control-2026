@@ -145,7 +145,8 @@ constexpr float deadline = 35.0f;           // s from start, including stop capt
 
 // Positive IDs appear in the standard log's state column.
 enum Phase { InvalidInput = -2, TimedOut = -1, Complete = 0, Hold = 2,
-             Rest = 10, Entry = 20, Pivot = 21, Arc = 22, ExitPivot = 23, Exit = 24 };
+             Rest = 10, Entry = 20, Pivot = 21, Arc = 22, ExitPivot = 23, Exit = 24,
+             EntryBlend = 25, ExitBlend = 26 };
 
 struct State
 {
@@ -168,9 +169,9 @@ inline float approachSpeed(float remaining, float speedLimit)
 
 // The heading reference is the integral of the commanded clockwise rate.
 // A pair of zero ramp times gives the constant-rate pivot used in cycles 1 and 2.
-inline float pivotDuration(const Profile &p)
+inline float pivotDuration(const Profile &p, float angle = pivotAngle)
 {
-  return pivotAngle / p.pivotSpeed + 0.5f * (p.pivotRise + p.pivotFall);
+  return angle / p.pivotSpeed + 0.5f * (p.pivotRise + p.pivotFall);
 }
 
 inline Reference pivotReference(const Profile &p, float t, float from, float target)
@@ -180,7 +181,7 @@ inline Reference pivotReference(const Profile &p, float t, float from, float tar
     const float rate = p.pivotSpeed * t / p.pivotRise;
     return {0.0f, -rate, from - 0.5f * rate * t};
   }
-  const float remaining = pivotDuration(p) - t;
+  const float remaining = pivotDuration(p, fabsf(from - target)) - t;
   if (remaining <= 0.0f) return {0.0f, 0.0f, target};
   if (remaining < p.pivotFall)
   {
@@ -193,7 +194,7 @@ inline Reference pivotReference(const Profile &p, float t, float from, float tar
 // distance and heading are signed odometry relative to start(); elapsed is wall time.
 inline Reference lecture10TrajectoryCommand(State &run, float elapsed, float distance,
                                            float heading, float measuredYawRate,
-                                           const Profile &profile = arcTrial)
+                                           const Profile &profile = arcTrial, float exitBearing = exitHeading)
 {
   if (run.phase <= Complete) return {};
   if (!isfinite(elapsed) || elapsed < 0.0f || !isfinite(distance) ||
@@ -224,10 +225,10 @@ inline Reference lecture10TrajectoryCommand(State &run, float elapsed, float dis
   if (run.phase == Pivot || run.phase == ExitPivot)
   {
     const bool atExit = run.phase == ExitPivot;
-    const float target = atExit ? exitHeading : -pivotAngle;
+    const float target = atExit ? exitBearing : -pivotAngle;
     const float from = atExit ? arcAngle - pivotAngle : 0.0f;
     const float t = elapsed - run.phaseStart;
-    if (t < pivotDuration(profile)) return pivotReference(profile, t, from, target);
+    if (t < pivotDuration(profile, fabsf(from - target))) return pivotReference(profile, t, from, target);
     if (fabsf(heading - target) > pivotTolerance || fabsf(measuredYawRate) > settledRate)
       return {0.0f, 0.0f, target};
     run.phase = atExit ? Exit : Arc;
@@ -250,12 +251,12 @@ inline Reference lecture10TrajectoryCommand(State &run, float elapsed, float dis
   {
     const float remaining = exitDistance - (distance - run.legStartDistance);
     if (remaining > distanceTolerance)
-      return {approachSpeed(remaining, profile.straightSpeed), 0.0f, exitHeading};
+      return {approachSpeed(remaining, profile.straightSpeed), 0.0f, exitBearing};
     run.phase = Hold;
     run.phaseStart = elapsed;
   }
   if (elapsed - run.phaseStart >= stopCapture) run.phase = Complete;
-  return {0.0f, 0.0f, profile.driveExit ? exitHeading : arcAngle - pivotAngle};
+  return {0.0f, 0.0f, profile.driveExit ? exitBearing : arcAngle - pivotAngle};
 }
 } // namespace lecture10
 

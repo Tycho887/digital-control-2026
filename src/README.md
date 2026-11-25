@@ -17,10 +17,13 @@ the Teensy requires to recognize an attached serial reader. Wait for that
 startup output, then press the robot's run button once. A completed run is
 sent and saved automatically; no `log` command is required.
 
-The default button experiment drives 2 m out, turns 180° clockwise, drives
-2 m back, and turns 180° counterclockwise. Mark the center of each wheel's
-contact patch at the start. At the finish, compare left to left and right to
-right. The displacement between the two pairs' midpoints is the return error.
+After upload or power-on, the start button runs the optimized Lecture 10 course
+with moving turns and the 100 Hz LQR. Select `cal route pivot` for the matched
+stop-and-turn comparison or `cal route smooth` to switch back. The commands
+`cal controller pid` and `cal controller lqr` select the original pivot course.
+Use `cal lqrid` for the 18 s wheel-PI identification experiment.
+The capture procedure, gain reproduction commands and score definitions are in
+[Lecture 10 LQR trials](LQR.md).
 
 For the optional **turn-rate calibration sequence**, keep the robot
 still for four seconds after pressing start: gyro and forward-acceleration
@@ -113,8 +116,8 @@ travel over intervals shorter than half a revolution. The configured mounting
 predicts ratios near −1 on the left and +1 on the right. The angle comes from
 the current control tick. MAG and DIAAGC are held between 16 ms reads.
 
-`MainExperiment::OriginalTrajectory` in `src/src/tuning.h` selects the
-out-and-back trajectory. Place the robot
+Setting `useLecture10Trajectory` to `false` in `basebot_6.ino` selects the
+older out-and-back trajectory. Place the robot
 upright with clear floor space, keep the monitor open, and press start once.
 The run starts on a new button press and the button must be released before
 another run; the input uses the internal pull-down, so a held or floating
@@ -209,11 +212,11 @@ the magnetometer: it is broken/unresponsive on the current hardware, and the
 heading is dead-reckoned from the gyro. Mag offsets are RAM-only and printed
 after calibration.
 
-The control path uses reference limiters for forward speed and turn rate, a
+The PID control path uses reference limiters for forward speed and turn rate, a
 heading lead-lag controller, yaw-rate PI, and the per-wheel encoder PI. All
 controller coefficients and limits are in the tuning block in
 `src/src/tuning.h`. The wheel coefficients come from `Motor_model_param.m`
-(`Kp = 0.05/0.04`, `Ki = 0.1` at 1 ms), with a 7 V actuator limit; trial yaw
+(`Kp = 0.05/0.04`, `Ki = 0.1` at 1 ms), with a 9 V actuator limit. Trial yaw
 PI gains are `Kp = 2.5`, `Ki = 12.5`. [Follow the tuning sequence](TUNING.md)
 for measured yaw calibration and isolated wheel/yaw trials. There is no outer
 forward-velocity PID in this architecture. `useKfFeedback` near the top of
@@ -234,6 +237,9 @@ starting another.
 | Command | Motors | Capture | Procedure |
 | --- | --- | --- | --- |
 | Start button (turn-rate calibration mode) | wheel PI | ~52.6 Hz, 40 s | Keep still for 4 s; automatic bidirectional turns and stops follow. |
+| `cal lqrid` | wheel PI | 100 Hz, 18 s | Arm, then press start on the floor. |
+| `cal route smooth\|pivot` | off | - | Select the moving-turn or matched pivot LQR trial while idle. |
+| `cal controller pid\|lqr` | off | - | Select the outer loop for the next route. |
 | `cal mag` | off | ~143 Hz, 15 s | Rotate the robot 360 degrees by hand and back. |
 | `cal noise` | off | 500 Hz, 3 s | Hold the robot still. |
 | `cal track` | wheel PI | ~111 Hz, 19 s | Clear the floor, then press the start button (or send `start`). |

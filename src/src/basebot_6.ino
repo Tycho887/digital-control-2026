@@ -45,6 +45,9 @@ void printStatus();
 #include "odometry.h"
 #include "pid.h"
 #include "trajectory.h"
+#include "lecture10_score.h"
+#include "smooth_route_table.h"
+#include "lqr_control.h"
 #include "tuning.h"
 
 // Linker heap bounds, used by the status command.
@@ -118,6 +121,25 @@ constexpr TrajectoryConfig closedLoopConfig{};
 constexpr bool useLecture10Trajectory = true; // false selects the two-straight test
 constexpr auto lecture10Profile = lecture10::rampedFullRoute; // fullRoute replays cycle 2, arcTrial cycle 1
 lecture10::State lecture10Run;
+lqr::Controller routeLqr;
+enum class RouteTrial { OriginalPid, OriginalLqr, MatchedPivot, Smooth };
+constexpr bool smoothRouteAvailable = useLecture10Trajectory && lecture10Profile.driveExit && useKfFeedback;
+constexpr RouteTrial bootTrial = smoothRouteAvailable ? RouteTrial::Smooth : RouteTrial::OriginalPid;
+RouteTrial selectedTrial = bootTrial, runTrial = bootTrial;
+float runExitBearing = lecture10::exitHeading, runExitCos = -1, runExitSin = 0;
+
+const char *trialName(RouteTrial trial)
+{
+  switch (trial)
+  {
+    case RouteTrial::MatchedPivot: return "matched-pivot";
+    case RouteTrial::Smooth: return lecture10::smoothVersion;
+    default: return "original";
+  }
+}
+bool runLqr = false; // captured at start, retained for log re-transmission
+float routePeakError = 0.0f, routeSeconds = 0.0f;
+float originCos = 1.0f, originSin = 0.0f;
 const char *trajectoryResult = "no run";
 
 // Absolute angle wheel sensors (AS5047P/AS5147) on the motor shafts, sharing
@@ -227,7 +249,9 @@ enum CalMode : uint8_t
   CAL_UPSIDE_DOWN = 4,
   CAL_YAW = 5,
   CAL_TURN_RATE = 6,
+  CAL_LQR_ID = 7,
 };
+const char *calModeName(CalMode mode);
 
 enum CalFlag : uint16_t
 {
@@ -314,7 +338,11 @@ typedef struct
   uint32_t accelTimestampUs;
   uint16_t diagnosticFlags;
   int16_t gyroCounts[3];
-  float gyroIntegral[3];
+  union
+  {
+    float gyroIntegral[3];
+    struct { uint32_t captureUs; float vCommand; } identification;
+  };
   uint32_t gyroSampleCount;
 } CalData;
 
@@ -363,8 +391,17 @@ int calTickCnt = 0;
 int calTrackIndex = 0;
 float calTrackStepEnd = 0.0f;
 uint16_t calPhase = 0;
+// Each independent step lasts 1.5 s, including active braking at zero.
+constexpr float idCommands[][2] = {
+    {0, 0}, {0.15f, 0}, {0.30f, 0}, {0, 0}, {0, -0.85f}, {0, 0},
+    {0, 0.85f}, {0, 0}, {0.25f, 0.5f}, {0.25f, -0.5f}, {0.15f, 0}, {0, 0}};
+constexpr unsigned idStepUs = 1500000;
+constexpr unsigned idSteps = sizeof(idCommands) / sizeof(idCommands[0]);
+constexpr unsigned idDurationUs = idSteps * idStepUs;
+constexpr unsigned idLogDivider = 10;
+static_assert(idDurationUs / (idLogDivider * sampleTimeUs) + 1 <= calMax, "lqrid exceeds buffer");
 turnrate::Run turnRateRun;
-turnrate::ButtonLatch turnRateButton;
+turnrate::ButtonLatch startButton;
 struct TurnRateMetadata
 {
   bool readable = false, valid = false, calibrated = false;
@@ -577,6 +614,14 @@ void printLog(bool manual)
   Serial.print(" m, PPR ");  Serial.println(encoder.pulsPerRev);
   Serial.print("% maximum log samples ");  Serial.print(logsMax);
   Serial.print(" each sized ");  Serial.print(sizeof(LogData)); Serial.println(" bytes");
+  Serial.print("% Route outer controller ");
+  Serial.println(runLqr ? lqr::version : "pid");
+  if (routeSeconds > 0)
+  {
+    Serial.print("% Estimated route T(s) E(cm) T+E");
+    printLogValue(routeSeconds); printLogValue(100 * routePeakError);
+    printLogValue(routeSeconds + 100 * routePeakError); Serial.println();
+  }
   Serial.print("% KF heading/yaw feedback "); Serial.println(useKfFeedback ? 1 : 0);
   if (tuning::useSimpsonOdometry && logsCnt > 0)
   {
@@ -597,8 +642,14 @@ void printLog(bool manual)
   Serial.print("% Trajectory result "); Serial.println(trajectoryResult);
   if (useLecture10Trajectory)
   {
-    if (lecture10Profile.driveExit)
+    if (runTrial == RouteTrial::Smooth)
     {
+      Serial.print("% Trajectory Lecture 10 "); Serial.print(lecture10::smoothVersion);
+      Serial.println(": 10 rest, 20 entry, 25 moving entry turn, 22 arc, 26 moving exit turn, 24 exit, 2 stop capture");
+    }
+    else if (lecture10Profile.driveExit)
+    {
+      if (runTrial == RouteTrial::MatchedPivot) Serial.println("% Matched pivot comparison for optimized course");
       Serial.print(lecture10Profile.pivotRise > 0 ? "% Trajectory Lecture 10 cycle 3" : "% Trajectory Lecture 10 cycle 2");
       Serial.println(": 10 rest, 20 entry, 21 CW pivot, 22 CCW arc, 23 CW exit pivot, 24 exit straight, 2 stop capture");
     }
@@ -610,20 +661,35 @@ void printLog(bool manual)
     if (lecture10Profile.driveExit)
     {
       Serial.print("% Exit length (m), exit heading (rad), arc cruise (m/s)");
-      printLogValue(lecture10::exitDistance); printLogValue(lecture10::exitHeading);
+      printLogValue(lecture10::exitDistance); printLogValue(runExitBearing);
       printLogValue(lecture10Profile.arcSpeed); Serial.println();
       Serial.println("% Route distance uses mean wheel travel from encoder columns 6-7; column 14 is the KF estimate");
     }
-    Serial.print("% Pivot and arc angles (rad), cruise (m/s), pivot rate (rad/s), braking (m/s^2)");
-    printLogValue(-lecture10::pivotAngle); printLogValue(lecture10::arcAngle);
-    printLogValue(lecture10Profile.straightSpeed); printLogValue(-lecture10Profile.pivotSpeed);
-    printLogValue(lecture10::brakingAccel); Serial.println();
-    Serial.print("% Pivot rise, fall, commanded duration (s)");
-    printLogValue(lecture10Profile.pivotRise); printLogValue(lecture10Profile.pivotFall);
-    printLogValue(lecture10::pivotDuration(lecture10Profile)); Serial.println();
-    Serial.print("% Distance tolerance (m), pivot tolerance (rad), settled rate (rad/s)");
-    printLogValue(lecture10::distanceTolerance); printLogValue(lecture10::pivotTolerance);
-    printLogValue(lecture10::settledRate); Serial.println();
+    if (runTrial == RouteTrial::Smooth)
+    {
+      Serial.print("% Moving turn distance intervals (entry start/end, exit start/end), m");
+      for (float boundary : lecture10::optimizedPath.boundaries) printLogValue(boundary);
+      Serial.println();
+    }
+    else
+    {
+      Serial.print("% Pivot and arc angles (rad), cruise (m/s), pivot rate (rad/s), braking (m/s^2)");
+      printLogValue(-lecture10::pivotAngle); printLogValue(lecture10::arcAngle);
+      printLogValue(lecture10Profile.straightSpeed); printLogValue(-lecture10Profile.pivotSpeed);
+      printLogValue(lecture10::brakingAccel); Serial.println();
+      Serial.print("% Pivot rise, fall, commanded duration (s)");
+      printLogValue(lecture10Profile.pivotRise); printLogValue(lecture10Profile.pivotFall);
+      printLogValue(lecture10::pivotDuration(lecture10Profile)); Serial.println();
+      Serial.print("% Distance tolerance (m), pivot tolerance (rad), settled rate (rad/s)");
+      printLogValue(lecture10::distanceTolerance); printLogValue(lecture10::pivotTolerance);
+      printLogValue(lecture10::settledRate); Serial.println();
+      if (runTrial == RouteTrial::MatchedPivot)
+      {
+        const float turn = lecture10::arcAngle - lecture10::pivotAngle - runExitBearing;
+        Serial.print("% Exit pivot angle (rad), duration (s)");
+        printLogValue(-turn); printLogValue(lecture10::pivotDuration(lecture10Profile, turn)); Serial.println();
+      }
+    }
     Serial.print("% Initial rest, stop capture, deadline (s)");
     printLogValue(lecture10::initialRest); printLogValue(lecture10::stopCapture);
     printLogValue(lecture10::deadline); Serial.println();
@@ -714,8 +780,12 @@ void printLog(bool manual)
   Serial.print("% PWM frequency Hz "); Serial.println(motor.PWMfrq);
   Serial.println("% Voltage columns 4-5 are requests, NOT measured terminal voltages.");
   Serial.println("% Driver assumes supply loss 1 V, adds +/-0.4 V; battery <5.5 V uses 11.1 V fallback.");
-  Serial.println("% PID map: wheel L/R setpoint 30/31 - feedback 42/43 -> output 25/26;");
-  Serial.println("% yaw rate error 39 (ref 48, feedback 34) -> output 65; heading error 47 (ref 46, feedback 35) -> output 49.");
+  if (runLqr) Serial.println("% LQR: columns 39/47 are route yaw/heading errors; unused PID stages 48/49/65 are zero.");
+  else
+  {
+    Serial.println("% PID map: wheel L/R setpoint 30/31 - feedback 42/43 -> output 25/26;");
+    Serial.println("% yaw rate error 39 (ref 48, feedback 34) -> output 65; heading error 47 (ref 46, feedback 35) -> output 49.");
+  }
   
   for (int i = 0; i < logsCnt; i++)
   {
@@ -805,11 +875,12 @@ void printStatus()
     heapFree = (unsigned long)((char *)&_heap_end - __brkval);
   int n = snprintf(msg, sizeof(msg),
       "%% status state=%d calState=%d logs=%d/%d logPending=%d calPending=%d "
-      "usb=%d dtr=%d heap=%lu truncated=%d live=%d\r\n",
+      "usb=%d dtr=%d heap=%lu truncated=%d live=%d routeController=%s routeShape=%s calMode=%s calArmed=%d\r\n",
       state, calState, logsCnt, logsMax,
       logPending ? 1 : 0, calPending ? 1 : 0,
       usb.usbIsUp ? 1 : 0, Serial ? 1 : 0, heapFree,
-      logTruncated ? 1 : 0, liveLogEnabled ? 1 : 0);
+      logTruncated ? 1 : 0, liveLogEnabled ? 1 : 0,
+      selectedTrial == RouteTrial::OriginalPid ? "pid" : lqr::version, trialName(selectedTrial), calModeName(calMode), calArmed ? 1 : 0);
   if (n > 0)
     usb.send(msg);
 }
@@ -877,6 +948,16 @@ bool start()
   computedControl[0] = 0.0f;
   computedControl[1] = 0.0f;
   captureStartUs = micros();
+  runTrial = selectedTrial;
+  runLqr = runTrial != RouteTrial::OriginalPid && useLecture10Trajectory && useKfFeedback;
+  runExitBearing = (runTrial == RouteTrial::Smooth || runTrial == RouteTrial::MatchedPivot) ?
+                   lecture10::optimizedPath.exitBearing : lecture10::exitHeading;
+  runExitCos = cosf(runExitBearing);
+  runExitSin = sinf(runExitBearing);
+  routeLqr = {};
+  routePeakError = routeSeconds = 0;
+  originCos = cosf(poseHeading);
+  originSin = sinf(poseHeading);
   runControllers = {left_wheel_coeffs, right_wheel_coeffs, yaw_pid_coeffs};
   motor.setPWMfrq(80000);
   time_sec = 0;
@@ -1183,15 +1264,16 @@ bool gyroFeedbackReady()
          micros() - kfGyroTimestampUs <= 20000u;
 }
 
-void closedLoopTrajectory()
+void closedLoopTrajectory(bool newPress)
 {
-  // Consume a button press or USB start request even when the gyro is unavailable.
-  static bool startButtonLatched = false;
-  const bool button = digitalReadFast(PIN_START_BUTTON) or robot.missionStart;
-  const bool newPress = button and !startButtonLatched;
-  startButtonLatched = button;
   if (state == 0 && !newPress) return;
 
+  if (state > 0 && runLqr && (!isfinite(estimator.v) || !isfinite(estimator.omega) || !isfinite(poseHeading)))
+  {
+    trajectoryResult = "aborted: nonfinite LQR feedback";
+    finished();
+    return;
+  }
   if (useKfFeedback && !gyroFeedbackReady())
   {
     if (state != 0)
@@ -1224,11 +1306,19 @@ void closedLoopTrajectory()
     const float routeDistance = lecture10Profile.driveExit ?
         (float(encoder.encoder[1]) - float(encoder.encoder[0])) * PI * wheelRadius /
             (gear * encoder.pulsPerRev) : distA;
-    const auto ref = lecture10::lecture10TrajectoryCommand(
-        lecture10Run, elapsed, routeDistance, poseHeadingTotal - poseStartHeadingTotal,
-        estimator.omega, lecture10Profile);
+    if (lecture10Profile.driveExit)
+      routePeakError = fmaxf(routePeakError, lecture10::markingError(
+          originCos * pose[0] + originSin * pose[1], originCos * pose[1] - originSin * pose[0],
+          runExitCos, runExitSin));
+    const auto ref = runTrial == RouteTrial::Smooth ?
+        lecture10::smoothCommand(lecture10::optimizedPath, lecture10Run, elapsed, routeDistance,
+                                 estimator.v, estimator.omega) :
+        lecture10::lecture10TrajectoryCommand(lecture10Run, elapsed, routeDistance,
+            poseHeadingTotal - poseStartHeadingTotal, estimator.omega, lecture10Profile, runExitBearing);
     if (lecture10Run.phase <= lecture10::Complete)
     {
+      if (lecture10Run.phase == lecture10::Complete && lecture10Profile.driveExit)
+        routeSeconds = elapsed;
       switch (lecture10Run.phase)
       {
         case lecture10::TimedOut: trajectoryResult = "aborted: run deadline"; break;
@@ -1300,6 +1390,15 @@ void wheelSpeedControl(float leftSetpoint, float rightSetpoint)
   motor.motorVoltage[1] =  computedControl[1];
 }
 
+void commandBodyRates(float vCmd, float omegaCmd)
+{
+  controlVCommand = vCmd;
+  controlOmegaCommand = omegaCmd;
+  WheelSpeeds ws = polar2Cartesian(vCmd, omegaCmd);
+  const float mpsToMotorRadSec = gear / wheelRadius;
+  wheelSpeedControl(ws.left * mpsToMotorRadSec, ws.right * mpsToMotorRadSec);
+}
+
 /**
  * Week10 reference-limited cascade:
  *   vCmd     = velLimiter(vRef)
@@ -1325,19 +1424,18 @@ void trackingControlUpdate(float vRef, float omegaRef, float headingRef,
   const float omegaCmd = controlOmegaRefLimited +
       yawRatePid.ComputeCCDE(controlOmegaRefLimited - omegaFeedback);
 
-  controlVCommand = vCmd;
-  controlOmegaCommand = omegaCmd;
-
-  // Convert polar (v, omega) to left/right wheel linear speeds (m/s),
-  // then scale to motor-shaft rad/s for the 1 kHz inner wheel PI.
-  WheelSpeeds ws = polar2Cartesian(vCmd, omegaCmd);
-  const float mpsToMotorRadSec = gear / wheelRadius;
-  wheelSpeedControl(ws.left * mpsToMotorRadSec, ws.right * mpsToMotorRadSec);
+  commandBodyRates(vCmd, omegaCmd);
 }
 
 void controlUpdate()
 {
-  trackingControlUpdate(desiredValue, desiredYawRate, desiredHeading);
+  if (runLqr)
+  {
+    routeLqr.update(desiredValue, desiredYawRate, desiredHeading - poseHeading,
+                    estimator.v, estimator.omega);
+    commandBodyRates(routeLqr.command[0], routeLqr.command[1]);
+  }
+  else trackingControlUpdate(desiredValue, desiredYawRate, desiredHeading);
 }
 
 // The AS5047P and AS5147 both use 0x3FFC for DIAAGC.
@@ -1390,7 +1488,7 @@ void wheelOdometryUpdate()
   const bool wheelLoopActive =
       state > 0 or (calState > 0 and
                     (calMode == CAL_TRACK or calMode == CAL_UPSIDE_DOWN or
-                     calMode == CAL_YAW or calMode == CAL_TURN_RATE));
+                     calMode == CAL_YAW or calMode == CAL_TURN_RATE or calMode == CAL_LQR_ID));
   wheelMagnetic[0].angle = leftWheelSensor().readCheckedRegister(ANGLECOM_REG);
   wheelMagnetic[1].angle = rightWheelSensor().readCheckedRegister(ANGLECOM_REG);
   if (wheelMagnetic[0].angle < 0 or wheelMagnetic[1].angle < 0)
@@ -1619,7 +1717,7 @@ void updateLog()
     logs[logsCnt].kfState[3] = estimator.b_a;
     logs[logsCnt].kfState[4] = 0.0f; // reserved (former gyro bias)
     logs[logsCnt].vError = controlVCommand - estimator.v;
-    logs[logsCnt].yawRateError = yawRatePid.lastError();
+    logs[logsCnt].yawRateError = runLqr ? desiredYawRate - estimator.omega : yawRatePid.lastError();
     logs[logsCnt].vCommand = controlVCommand;
     logs[logsCnt].yawRateCommand = controlOmegaCommand;
     for (int k = 0; k < 2; k++)
@@ -1629,7 +1727,7 @@ void updateLog()
       logs[logsCnt].wheelMagnetic[k] = wheelMagnetic[k];
     }
     logs[logsCnt].desiredHeading = desiredHeading;
-    logs[logsCnt].headingError = headingPid.lastError();
+    logs[logsCnt].headingError = runLqr ? wrapAngle(desiredHeading - poseHeading) : headingPid.lastError();
     logs[logsCnt].omegaRefLimited = controlOmegaRefLimited;
     logs[logsCnt].headingCorrection = controlHeadingCorrection;
     logs[logsCnt].totalAngle = poseHeadingTotal - poseStartHeadingTotal;
@@ -1685,7 +1783,8 @@ void sendLiveLog()
       time_sec, state, estimator.v, estimator.omega, poseHeading,
       controlVCommand, controlOmegaCommand,
       controlSetpoint[0], controlSetpoint[1],
-      headingPid.lastError(), yawRatePid.lastError(),
+      runLqr ? wrapAngle(desiredHeading - poseHeading) : headingPid.lastError(),
+      runLqr ? desiredYawRate - estimator.omega : yawRatePid.lastError(),
       (unsigned)kfUpdateMask);
   if (n <= 0)
     return;
@@ -1721,6 +1820,7 @@ const char * calModeName(CalMode mode)
 {
   switch (mode)
   {
+    case CAL_LQR_ID: return "lqrid";
     case CAL_MAG: return "mag";
     case CAL_NOISE: return "noise";
     case CAL_TRACK: return "track";
@@ -1770,9 +1870,9 @@ bool calStart(CalMode mode)
     usb.send("% calibration blocked: previous capture pending; send 'cal log' or 'cal clear' first\r\n");
     return false;
   }
-  if (mode == CAL_YAW && !gyroFeedbackReady())
+  if ((mode == CAL_YAW || mode == CAL_LQR_ID) && !gyroFeedbackReady())
   {
-    usb.send("% cal yaw refused: gyro configuration/calibration/freshness unavailable\r\n");
+    usb.send("% calibration refused: gyro configuration/calibration/freshness unavailable\r\n");
     return false;
   }
   liveLogEnabled = false;
@@ -1790,12 +1890,14 @@ bool calStart(CalMode mode)
   resetWheelControl();
 
   if (mode == CAL_TRACK or mode == CAL_UPSIDE_DOWN or mode == CAL_YAW or
-      mode == CAL_TURN_RATE)
+      mode == CAL_TURN_RATE or mode == CAL_LQR_ID)
   {
     calState = 0;
     calArmed = true;
     calPhase = 0;
-    if (mode == CAL_TRACK)
+    if (mode == CAL_LQR_ID)
+      usb.send("% cal lqrid armed: clear the floor, then press start\r\n");
+    else if (mode == CAL_TRACK)
       usb.send("% cal track armed: clear the floor, then press start\r\n");
     else if (mode == CAL_YAW)
       usb.send("% cal yaw armed: calibrated gyro required, heading disabled; press start\r\n");
@@ -1829,14 +1931,15 @@ void calBeginMotion()
   calTrackIndex = 0;
   calPhase = 10;
   motor.setPWMfrq(80000);
-  float total = calMode == CAL_TURN_RATE ? tuning::duration(tuning::turnRateCalibration) :
+  float total = calMode == CAL_LQR_ID ? idDurationUs * 1e-6f :
+      calMode == CAL_TURN_RATE ? tuning::duration(tuning::turnRateCalibration) :
       calMode == CAL_YAW ? tuning::duration(tuning::yaw) :
       calMode == CAL_TRACK ? tuning::duration(tuning::track) : 6.0f;
   const float firstDuration = calMode == CAL_TURN_RATE ? tuning::turnRateCalibration[0].duration :
       calMode == CAL_YAW ? tuning::yaw[0].duration :
       calMode == CAL_TRACK ? tuning::track[0].duration : calUpsideDuration[0];
   calTrackStepEnd = time_sec + firstDuration;
-  calDivider = tuning::logDivider(total, calMax);
+  calDivider = calMode == CAL_LQR_ID ? idLogDivider : tuning::logDivider(total, calMax);
   calEndTime = time_sec + total;
   resetWheelControl();
   headingPid.reset();
@@ -1873,6 +1976,8 @@ void calBeginMotion()
     calStartUs = micros();
     usb.send("% Turn-rate calibration sequence started: 40 s, wheel PI only\r\n");
   }
+  else if (calMode == CAL_LQR_ID)
+    usb.send("% cal lqrid started: 18 s, 100 Hz, wheel PI only\r\n");
   else if (calMode == CAL_UPSIDE_DOWN)
     usb.send("% cal upside started; motors stop automatically after 6 s\r\n");
   else if (calMode == CAL_YAW)
@@ -1964,6 +2069,22 @@ void upsideDownCalibrationSequence()
 
 void calTick()
 {
+  if (calMode == CAL_LQR_ID)
+  {
+    const unsigned step = (micros() - calStartUs) / idStepUs;
+    if (step >= idSteps) calFinish();
+    else if (!gyroFeedbackReady())
+    {
+      calFinish();
+      usb.send("% cal lqrid stopped: gyro unavailable\r\n");
+    }
+    else
+    {
+      calPhase = 10 + step;
+      commandBodyRates(idCommands[step][0], idCommands[step][1]);
+    }
+    return;
+  }
   if (calMode == CAL_TRACK or calMode == CAL_YAW)
   {
     const tuning::Step *steps = calMode == CAL_YAW ? tuning::yaw : tuning::track;
@@ -2024,6 +2145,11 @@ void updateCalLog()
   }
   CalData &d = calLogs[calCnt];
   d.time = time_sec;
+  if (calMode == CAL_LQR_ID)
+  {
+    d.identification.captureUs = micros() - calStartUs;
+    d.identification.vCommand = controlVCommand;
+  }
   d.mode = (uint16_t)calMode;
   uint16_t flags = 0;
   if (imu2.accelFresh) flags |= CAL_ACCEL_FRESH;
@@ -2079,7 +2205,7 @@ void updateCalLog()
   d.encoder[1] = (int16_t)(encoder.encoder[1]);
   d.yawReference = calMode == CAL_YAW ? desiredYawRate : 0.0f;
   d.yawReferenceLimited = calMode == CAL_YAW ? controlOmegaRefLimited : 0.0f;
-  d.yawCommand = calMode == CAL_YAW ? controlOmegaCommand : 0.0f;
+  d.yawCommand = (calMode == CAL_YAW || calMode == CAL_LQR_ID) ? controlOmegaCommand : 0.0f;
   d.gyroInput = kfGyroYawInput;
   d.wheelVInput = kfWheelVInput;
   d.wheelOmegaInput = kfWheelOmegaInput;
@@ -2173,7 +2299,7 @@ void printCalLog(bool manual = false)
   if (calTruncated)
     Serial.println("% WARNING: cal buffer filled; final samples are missing.");
   Serial.println("% 1 time (s)");
-  Serial.println("% 2 mode (1 mag, 2 noise, 3 track, 4 upside, 5 yaw)");
+  Serial.println("% 2 mode (1 mag, 2 noise, 3 track, 4 upside, 5 yaw, 7 lqrid)");
   Serial.println("% 3 flags (bit0 accel fresh, bit1 gyro fresh, bit2 mag fresh, bit3 mag valid, bit4 mag available, bit5 AS5X47 valid, bit6 AS5X47 velocity fresh, bit7 KF healthy, bit8 mag attempt, bit9 mag DRDY, bit10 mag overflow)");
   Serial.println("% 4 kfMask (bit0 gyro, bit1 wheel v, bit2 wheel omega, bits3-4 reserved, bit5 wheel v/omega from encoder fallback)");
   Serial.println("% 5-6 setpoint (left,right) (motor rad/s)");
@@ -2200,6 +2326,8 @@ void printCalLog(bool manual = false)
   Serial.println("% 50-51 latest wheel update v,omega (m/s,rad/s; includes encoder fallback)");
   Serial.println("% 52-54 gyro,wheel,accel measurement timestamp (us; held between updates)");
   Serial.println("% 55 diagnostic flags (bit4 latest wheel source encoder, bits5/6 wheel saturation, bit8 yaw saturation)");
+  if (calMode == CAL_LQR_ID)
+    Serial.println("% lqrid: 48 commanded yaw (rad/s); 56 commanded speed (m/s); 57 capture timestamp (us since start)");
   Serial.println("% Decimated capture: timestamps identify distinct measurements; intermediate updates are not captured.");
   Serial.println("% IMU bus 400 kHz; gyro DLPF 92 Hz; accel DLPF 94 Hz; AK8963 continuous 100 Hz");
   Serial.println("% Forward acceleration = -acc[2]; yaw uses the mapping printed above.");
@@ -2254,6 +2382,11 @@ void printCalLog(bool manual = false)
     Serial.print(" "); Serial.print(d.wheelTimestampUs);
     Serial.print(" "); Serial.print(d.accelTimestampUs);
     Serial.print(" "); Serial.print(d.diagnosticFlags);
+    if (calMode == CAL_LQR_ID)
+    {
+      printLogValue(d.identification.vCommand);
+      Serial.print(" "); Serial.print(d.identification.captureUs);
+    }
     Serial.println("");
   }
   Serial.print("% sent ");
@@ -2391,7 +2524,44 @@ bool decodeExperiment(const char *buf)
   const char *p = buf + 3;
   while (*p == ' ')
     p++;
-  if (strncmp(p, "mag", 3) == 0)
+  const size_t argLength = strcspn(p, "\r\n");
+  if (strncmp(p, "route", 5) == 0)
+  {
+    if (state > 0 || calState > 0 || calArmed)
+      usb.send("% select route while idle and disarmed\r\n");
+    else if (!smoothRouteAvailable)
+      usb.send("% optimized route requires full Lecture 10 course and KF feedback\r\n");
+    else if (argLength == 12 && strncmp(p, "route smooth", 12) == 0)
+    {
+      selectedTrial = RouteTrial::Smooth;
+      usb.send("% LQR moving turns selected; press start\r\n");
+    }
+    else if (argLength == 11 && strncmp(p, "route pivot", 11) == 0)
+    {
+      selectedTrial = RouteTrial::MatchedPivot;
+      usb.send("% LQR matched pivot route selected; press start\r\n");
+    }
+    else usb.send("% usage: cal route smooth|pivot\r\n");
+  }
+  else if (strncmp(p, "controller", 10) == 0)
+  {
+    if (state > 0 || calState > 0 || calArmed)
+      usb.send("% select controller while idle and disarmed\r\n");
+    else if (argLength == 14 && strncmp(p, "controller lqr", 14) == 0 && useLecture10Trajectory && useKfFeedback)
+    {
+      selectedTrial = RouteTrial::OriginalLqr;
+      usb.send("% Original Lecture 10 pivot route with LQR selected; press start\r\n");
+    }
+    else if (argLength == 14 && strncmp(p, "controller pid", 14) == 0)
+    {
+      selectedTrial = RouteTrial::OriginalPid;
+      usb.send("% Original Lecture 10 pivot route with PID selected; press start\r\n");
+    }
+    else usb.send("% usage: cal controller pid|lqr (LQR requires Lecture 10 and KF feedback)\r\n");
+  }
+  else if (argLength == 5 && strncmp(p, "lqrid", 5) == 0)
+    calStart(CAL_LQR_ID);
+  else if (strncmp(p, "mag", 3) == 0)
     calStart(CAL_MAG);
   else if (strncmp(p, "noise", 5) == 0)
     calStart(CAL_NOISE);
@@ -2455,7 +2625,7 @@ bool decodeExperiment(const char *buf)
   else if (strncmp(p, "retrymag", 8) == 0)
     imu2.retryMag();
   else
-    usb.send("% cal commands: mag | noise | track | yaw | upside | imu | gains left|right|yaw Kp Ki | stream [Hz] | stop | clear | status | log | retrymag\r\n");
+    usb.send("% cal commands: mag | noise | track | yaw | upside | lqrid | controller pid|lqr | route smooth|pivot | imu | gains left|right|yaw Kp Ki | stream [Hz] | stop | clear | status | log | retrymag\r\n");
   return true;
 }
 
@@ -2498,19 +2668,20 @@ void loop ( void )
       imu2.tick();
       encoder.tick();
       estimatorUpdate();
+      // Consume the edge during calibration too, so a held button cannot start a route after it.
+      const bool newPress = startButton.update(digitalReadFast(PIN_START_BUTTON) || robot.missionStart);
       if (calState > 0)
       {
         calTick();
       }
-      else if (calArmed and
-               (digitalReadFast(PIN_START_BUTTON) or robot.missionStart))
+      else if (calArmed && newPress)
       {
         calBeginMotion();
         calTick();
       }
       else
       {
-        closedLoopTrajectory();
+        closedLoopTrajectory(newPress);
         //upsideDownCalibrationSequence();
         //sequenceTwoSteps();
         //yawRateStep();
