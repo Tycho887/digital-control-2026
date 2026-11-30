@@ -75,9 +75,28 @@ uv run --isolated --locked --python 3.12 python -B src/scripts/optimize_aggressi
 pio run -d src
 ```
 
-1. Upload the build and check `cal status` for `firmware=floor-route-v4`. Use the floor envelope trials below to work up to the proposed speeds and check braking distance and turning grip on the course surface.
+1. Upload the build and check `cal status` for `firmware=floor-route-v5`. Use the floor envelope trials below to work up to the proposed speeds and check braking distance and turning grip on the course surface.
 2. Balanced is selected at boot. After another trial, reselect it while idle with `cal route balanced`. Check `routeShape=smooth-1ae7fee7a5`, `routeController=lqr-fbbf7fd75a` and `stationary floor bias ready=1`, then press start. A second press or `cal stop` ends the run.
 3. Compare the finished run with `cal route smooth` from the same start mark. Score the onboard estimate and review encoder/IMU disagreements with `python src/scripts/floor_envelope.py score <log>`. For a 10 s trial, select `cal route sprint` and check `routeShape=smooth-83f4fb5247`.
+
+### Balanced heading-weight trial
+
+Firmware `floor-route-v5` offers two controllers on route `smooth-1ae7fee7a5`. Select one while idle, then check `cal status` before pressing Start.
+
+| Selection | Heading weight | Controller ID | Simulated time (s) | Peak E (cm) | T + E |
+| --- | ---: | --- | ---: | ---: | ---: |
+| `cal route balanced` (power-on default) | 200 | `lqr-fbbf7fd75a` | 10.698 | 4.918 | 15.616 |
+| `cal route balanced280` | 280 | `lqr-f3a3c797cf` | 10.698 | 4.448 | 15.146 |
+
+Both use the 100 Hz LQR, speed and yaw weights of 100 and 12, command-change penalty of 64, and 9 V wheel limits. The trial's simulated peak wheel request is 7.89 V. The normalized gain over 10–50 Hz is 0.928 and the worst closed-loop pole magnitude over 0–40 ms of extra delay is 0.961.
+
+Alternate the two selections for three runs each from the same start mark. Measure the signed distance from the axle midpoint to the marked finish after each stop (positive past the finish). Enter one log path per row in a CSV with header `log`, relative to the CSV directory. For multiple runs in one capture file use `file.log#1`, `file.log#2`, etc.
+
+```sh
+uv run --isolated --locked --python 3.12 python src/scripts/floor_envelope.py compare --by-controller trials.csv
+```
+
+The report groups full-rate onboard scores by controller ID and includes each run's sampled entry-turn peak error, signed along-track finish error, exit yaw-rate RMS error and wheel clipping. Compare median T + E and inspect the phase 24 yaw-rate trace for sustained oscillation. Adopt 280 if the median improves without renewed sustained exit oscillation or wheel clipping. If stopping dominates the remaining error, compare the ruler measurements with onboard finish errors and the speed at entry to phase 2 before changing braking.
 
 ## November 25 oscillation and exit alignment
 
@@ -133,7 +152,7 @@ The baseline smooth path is 5.263 m long. With the 0.20 s initial rest and 0.60 
 
 ### Identify the firmware and selected experiment
 
-Send `cal status`. The November 25 floor capture used `firmware=floor-slip-v1`. The current image reports `firmware=floor-route-v4` and boots with the balanced parallel-return course `routeShape=smooth-1ae7fee7a5`. After a successful `cal envelope` command, look for `routeShape=envelope calMode=envelope calArmed=1` before the button press. A completed envelope log contains `% Floor envelope straight`, `arc` or `blend` and a 10 ms log interval. The one-shot selection expires after that maneuver.
+Send `cal status`. The November 25 floor capture used `firmware=floor-slip-v1`. The current image reports `firmware=floor-route-v5` and boots with the balanced parallel-return course `routeShape=smooth-1ae7fee7a5`. After a successful `cal envelope` command, look for `routeShape=envelope calMode=envelope calArmed=1` before the button press. A completed envelope log contains `% Floor envelope straight`, `arc` or `blend` and a 10 ms log interval. The one-shot selection expires after that maneuver.
 
 The November 25 12:02:37 capture contains the floor bias and smooth-launch headers from the preceding experiment firmware. It ran the baseline route at a 19 ms log interval. T was 21.615 s, onboard E was 3.55 cm, encoder travel was 5.270 m and fused travel was 5.303 m. Replaying the buffered encoder and IMU samples in 100 ms windows gives peak disagreements of 0.535 m/s² longitudinally and 0.171 rad/s in yaw. The proposed thresholds registered zero sustained events on this run.
 

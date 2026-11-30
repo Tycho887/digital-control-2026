@@ -28,7 +28,7 @@ class FloorTrial(unittest.TestCase):
                         log = work/f"{version}-{repeat}.log"
                         video = log.with_suffix(".csv")
                         rows = np.zeros((4,71))
-                        rows[:,1] = 24
+                        rows[:,1] = [25, 22, 24, 2]
                         rows[:,9] = 11.4 + repeat*.1
                         rows[:,16] = np.linspace(0,duration*1e6-1000,4)
                         with log.open("w") as stream:
@@ -53,6 +53,17 @@ class FloorTrial(unittest.TestCase):
             estimates = compare(manifest)
             self.assertEqual(estimates["baseline"]["source"],"onboard odometry estimate")
             self.assertEqual(estimates["baseline"]["median_score"],9.)
+            for name in log_names:
+                log = work/name
+                version = log.stem.split("-")[0]
+                log.write_text(log.read_text().replace(f"% Trajectory Lecture 10 {version}:",
+                               f"% Route outer controller lqr-{version}\n% Trajectory Lecture 10 smooth-test:"))
+            grouped = compare(manifest, by_controller=True)
+            self.assertEqual(grouped["lqr-candidate"]["median_score"], 8.5)
+            self.assertEqual(grouped["lqr-baseline"]["runs"][0]["exit_yaw_rms_rad_s"], 0.)
+            log.write_text(log.read_text().replace("smooth-test", "smooth-other"))
+            with self.assertRaisesRegex(ValueError, "one trajectory"):
+                compare(manifest, by_controller=True)
 
     def test_floor_workflow(self):
         with tempfile.TemporaryDirectory() as tmp:

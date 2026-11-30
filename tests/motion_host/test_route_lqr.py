@@ -107,6 +107,15 @@ class RouteLQR(unittest.TestCase):
         self.assertLessEqual(band_gain(K, hz), search["maximum_band_gain"])
         self.assertLess(delay_stress_radius(plant, K), 1)
 
+    def test_balanced_heading_trial(self):
+        report = json.loads((ROOT/"src/lqr_results/design.json").read_text())
+        plant = Plant(*(np.array(report[key]) for key in ("tau_s", "delay_ticks", "dc")))
+        K, F, _ = design(plant, [100, 12, 280], move_weight=64)
+        self.assertEqual((ROOT/"src/src/balanced280_gains.h").read_text(),
+                         header(K, F, "lqr::balanced280"))
+        self.assertLessEqual(band_gain(K, np.arange(10., 50.1, .5)), 1.)
+        self.assertLess(delay_stress_radius(plant, K), 1.)
+
     def test_identification_capture(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/"capture.log"

@@ -279,9 +279,26 @@ def route_score(c, video=None):
                 estimated_peak_cm=score[1],estimated_score=score[2],screen=slip_screen(c))
 
 
-def compare(manifest):
+def controller_metrics(c):
+    angle = c.rows[0,34] - c.rows[0,63]
+    x, y = c.rows[:,10:12].T
+    x, y = np.cos(angle)*x + np.sin(angle)*y, np.cos(angle)*y - np.sin(angle)*x
+    entry, _, gap, _ = header_numbers(c, "% Entry, radius")
+    length, bearing, _ = header_numbers(c, "% Exit length")
+    along = (x[-1]-entry)*np.cos(bearing) + (y[-1]-gap)*np.sin(bearing)
+    first_turn, exit_leg = c.phase == 25, c.phase == 24
+    if not first_turn.any() or not exit_leg.any():
+        raise ValueError(f"{c.label}: controller trial requires a moving entry turn and exit straight")
+    yaw_error = c.y[exit_leg,1] - c.rows[exit_leg,31]
+    return dict(entry_turn_sampled_peak_cm=marking_error_cm(c, x[first_turn], y[first_turn]),
+                finish_along_error_cm=100*(along-length),
+                exit_yaw_rms_rad_s=np.sqrt(np.mean(yaw_error**2)),
+                wheel_clip_pct=c.quality()["wheel_clip_pct"])
+
+
+def compare(manifest, by_controller=False):
     runs, seen, videos = {}, set(), set()
-    course = source = None
+    course = source = route = None
     with manifest.open() as f:
         for row in csv.DictReader(f):
             c = read_capture(manifest.parent/row["log"])
@@ -306,9 +323,20 @@ def compare(manifest):
             if source not in (None,result["source"]):
                 raise ValueError("Compare scores from the same measurement source")
             source = result["source"]
-            runs.setdefault(profile[1],[]).append(result)
+            group = profile[1]
+            if by_controller:
+                if route is not None and group != route:
+                    raise ValueError("Use one trajectory ID when comparing controllers")
+                route = group
+                controller = re.search(r"^% Route outer controller (lqr-\w+)$", c.header, re.M)
+                if not controller:
+                    raise ValueError(f"{c.label}: expected a versioned LQR controller")
+                group = controller[1]
+                result.update(route=route, **controller_metrics(c))
+            runs.setdefault(group,[]).append(result)
     if len(runs)<2 or min(map(len,runs.values())) < 3:
-        raise ValueError("Compare at least two route versions with three completed trials per version")
+        kind = "controller" if by_controller else "route"
+        raise ValueError(f"Compare at least two {kind} versions with three completed trials per version")
     score_key,error_key = ("physical_score","video_peak_cm") if source=="video" else ("estimated_score","estimated_peak_cm")
     return {name:dict(source=source,runs=group,median_T_s=np.median([r["time_s"] for r in group]),
                       median_E_cm=np.median([r[error_key] for r in group]),
@@ -328,13 +356,15 @@ def main():
     cmd = sub.add_parser("fit")
     cmd.add_argument("manifest",type=Path)
     cmd.add_argument("--out",type=Path,required=True)
-    sub.add_parser("compare").add_argument("manifest",type=Path)
+    cmd = sub.add_parser("compare")
+    cmd.add_argument("manifest",type=Path)
+    cmd.add_argument("--by-controller",action="store_true",help="compare gain versions on one moving-turn trajectory")
     args = parser.parse_args()
     if args.command=="fit":
         result = fit(args.manifest)
         args.out.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n")
     elif args.command=="compare":
-        result = compare(args.manifest)
+        result = compare(args.manifest, args.by_controller)
     else:
         c = read_capture(args.log)
         if args.command=="screen":

@@ -53,6 +53,7 @@ void printStatus();
 #define HAVE_FLOOR_ROUTES 1
 #endif
 #include "lqr_control.h"
+#include "balanced280_gains.h"
 #include "floor_trial.h"
 #include "slip_screen.h"
 #include "tuning.h"
@@ -129,15 +130,29 @@ constexpr bool useLecture10Trajectory = true; // false selects the two-straight 
 constexpr auto lecture10Profile = lecture10::rampedFullRoute; // fullRoute replays cycle 2, arcTrial cycle 1
 lecture10::State lecture10Run;
 lqr::Controller routeLqr;
-enum class RouteTrial { OriginalPid, OriginalLqr, MatchedPivot, Smooth, Balanced, Sprint, Score, Fastest, Envelope };
+enum class RouteTrial { OriginalPid, OriginalLqr, MatchedPivot, Smooth, Balanced, Balanced280, Sprint, Score, Fastest, Envelope };
 constexpr bool smoothRouteAvailable = useLecture10Trajectory && lecture10Profile.driveExit && useKfFeedback;
 constexpr RouteTrial bootTrial = smoothRouteAvailable ? RouteTrial::Balanced : RouteTrial::OriginalPid;
 RouteTrial selectedTrial = bootTrial, runTrial = bootTrial;
 float runExitBearing = lecture10::exitHeading, runExitCos = -1, runExitSin = 0;
 
+struct RouteGains
+{
+  const char *version;
+  const float (&feedback)[2][lqr::states];
+  const float (&feedforward)[2][2];
+};
+static_assert(lqr::balanced280::periodUs == lqr::periodUs);
+constexpr RouteGains standardGains{lqr::version, lqr::feedback, lqr::feedforward};
+constexpr RouteGains heading280Gains{lqr::balanced280::version, lqr::balanced280::feedback, lqr::balanced280::feedforward};
+const RouteGains &trialGains(RouteTrial trial)
+{
+  return trial == RouteTrial::Balanced280 ? heading280Gains : standardGains;
+}
+
 const lecture10::SmoothPath *trialPath(RouteTrial trial)
 {
-  if (trial == RouteTrial::Balanced) return &lecture10::balanced::optimizedPath;
+  if (trial == RouteTrial::Balanced || trial == RouteTrial::Balanced280) return &lecture10::balanced::optimizedPath;
   if (trial == RouteTrial::Sprint) return &lecture10::sprint::optimizedPath;
 #ifdef HAVE_FLOOR_ROUTES
   if (trial == RouteTrial::Score) return &lecture10::floorScore::optimizedPath;
@@ -150,6 +165,7 @@ const char *trialName(RouteTrial trial)
 {
   switch (trial)
   {
+    case RouteTrial::Balanced280:
     case RouteTrial::Balanced: return lecture10::balanced::smoothVersion;
     case RouteTrial::Sprint: return lecture10::sprint::smoothVersion;
 #ifdef HAVE_FLOOR_ROUTES
@@ -162,7 +178,7 @@ const char *trialName(RouteTrial trial)
     default: return "original";
   }
 }
-constexpr char firmwareVersion[] = "floor-route-v4";
+constexpr char firmwareVersion[] = "floor-route-v5";
 floortrial::SlipScreen slipScreen;
 floortrial::BiasWindow floorBias;
 floortrial::Profile armedProfile{}, runProfile{};
@@ -652,7 +668,7 @@ void printLog(bool manual)
   Serial.print("% maximum log samples ");  Serial.print(logsMax);
   Serial.print(" each sized ");  Serial.print(sizeof(LogData)); Serial.println(" bytes");
   Serial.print("% Route outer controller ");
-  Serial.println(runLqr ? lqr::version : "pid");
+  Serial.println(runLqr ? trialGains(runTrial).version : "pid");
   Serial.print("% Floor forward bias and validation residual (m/s^2)");
   printLogValue(runBiasOffset); printLogValue(runBiasResidual); Serial.println();
   if (runLqr)
@@ -944,7 +960,7 @@ void printStatus()
       logPending ? 1 : 0, calPending ? 1 : 0,
       usb.usbIsUp ? 1 : 0, Serial ? 1 : 0, heapFree,
       logTruncated ? 1 : 0, liveLogEnabled ? 1 : 0,
-      trial == RouteTrial::OriginalPid ? "pid" : lqr::version, trialName(trial), calModeName(calMode), calArmed ? 1 : 0);
+      trial == RouteTrial::OriginalPid ? "pid" : trialGains(trial).version, trialName(trial), calModeName(calMode), calArmed ? 1 : 0);
   if (n > 0)
     usb.send(msg);
   snprintf(msg, sizeof(msg), "%% stationary floor bias ready=%d offset=%.3f residual=%.3f m/s^2\r\n",
@@ -1351,7 +1367,7 @@ void closedLoopTrajectory(bool newPress)
 {
   if (state == 0 && !newPress) return;
   if (state > 0 && newPress && (runTrial == RouteTrial::Envelope ||
-      runTrial == RouteTrial::Balanced || runTrial == RouteTrial::Sprint ||
+      runTrial == RouteTrial::Balanced || runTrial == RouteTrial::Balanced280 || runTrial == RouteTrial::Sprint ||
       runTrial == RouteTrial::Score || runTrial == RouteTrial::Fastest))
   {
     trajectoryResult = "aborted: operator stop";
@@ -1552,8 +1568,9 @@ void controlUpdate()
 {
   if (runLqr)
   {
+    const auto &gains = trialGains(runTrial);
     routeLqr.update(desiredValue, desiredYawRate, desiredHeading - poseHeading,
-                    estimator.v, estimator.omega);
+                    estimator.v, estimator.omega, gains.feedback, gains.feedforward);
     commandBodyRates(routeLqr.command[0], routeLqr.command[1]);
   }
   else trackingControlUpdate(desiredValue, desiredYawRate, desiredHeading);
@@ -2702,6 +2719,11 @@ bool decodeExperiment(const char *buf)
       selectedTrial = RouteTrial::Balanced;
       usb.send("% balanced late-circle LQR route selected; press start\r\n");
     }
+    else if (argLength == 17 && !strncmp(p, "route balanced280", 17))
+    {
+      selectedTrial = RouteTrial::Balanced280;
+      usb.send("% balanced heading-weight 280 trial selected; press start\r\n");
+    }
     else if (argLength == 12 && !strncmp(p, "route sprint", 12))
     {
       selectedTrial = RouteTrial::Sprint;
@@ -2717,7 +2739,7 @@ bool decodeExperiment(const char *buf)
       usb.send("% generate floor_route_table.h from measured trials and rebuild first\r\n");
 #endif
     }
-    else usb.send("% usage: cal route smooth|pivot|balanced|sprint|score|fast\r\n");
+    else usb.send("% usage: cal route smooth|pivot|balanced|balanced280|sprint|score|fast\r\n");
   }
   else if (strncmp(p, "controller", 10) == 0)
   {
@@ -2807,7 +2829,7 @@ bool decodeExperiment(const char *buf)
   else if (strncmp(p, "retrymag", 8) == 0)
     imu2.retryMag();
   else
-    usb.send("% cal commands: mag | noise | track | yaw | upside | lqrid | envelope | controller pid|lqr | route smooth|pivot|balanced|sprint|score|fast | imu | gains left|right|yaw Kp Ki | stream [Hz] | stop | clear | status | log | retrymag\r\n");
+    usb.send("% cal commands: mag | noise | track | yaw | upside | lqrid | envelope | controller pid|lqr | route smooth|pivot|balanced|balanced280|sprint|score|fast | imu | gains left|right|yaw Kp Ki | stream [Hz] | stop | clear | status | log | retrymag\r\n");
   return true;
 }
 

@@ -1,0 +1,4 @@
+% Robot 3 Ida (PCB version 6.3, SVN version 47, battery 12.0 V)
+% cal status
+% status firmware=floor-route-v4 state=0 calState=0 logs=0/1903 logPending=0 calPending=0 usb=1 dtr=1 heap=12288 truncated=0 live=0 routeController=lqr-fbbf7fd75a routeShape=smooth-1ae7fee7a5 calMode=none calArmed=0
+% stationary floor bias ready=1 offset=4.977 residual=0.002 m/s^2

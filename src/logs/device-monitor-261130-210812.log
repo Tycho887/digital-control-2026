@@ -1,0 +1,77 @@
+on residual (m/s^2) 0.342141509 -0.00653922558
+% Wheel/IMU screen windows, covered s, gaps, peak accel, peak yaw, first accel and yaw event s (SI) 108 10.7120047 0 0.62875843 0.315027893 -1 -1
+% Estimated route T(s) E(cm) T+E 10.8672361 4.15179634 15.0190325
+% KF heading/yaw feedback 1
+% Yaw mapping axis,sign,scale 0 -1 1
+% IMU to body rows (row0=accel forward, row2=yaw): -0.892062008 0.00457700016 -0.451891005 -0.0135000004 -0.999772012 0.0165240001 -0.451712012 0.0208410006 0.891919971
+% Trajectory result completed exit straight
+% Trajectory Lecture 10 smooth-1ae7fee7a5: 10 rest, 20 entry, 25 moving entry turn, 22 arc, 26 moving exit turn, 24 exit, 2 stop capture
+% Entry, radius, gap, arc length (m) 1 0.5 0.300000012 2.8369
+% Exit length (m), exit heading (rad), arc cruise (m/s) 1.5 3.14159274 0.550000012
+% Route distance uses mean wheel travel from encoder columns 6-7; column 14 is the KF estimate
+% Moving turn distance intervals (entry start/end, exit start/end), m 0.731999993 1.22369576 3.69259572 3.8742888
+% Smooth launch and braking limits (m/s^2) 1.5 1.25
+% Initial rest, stop capture, deadline (s) 0.200000003 0.600000024 35
+% Wheel PI L b0,b1,b2,a1,a2,limit 0.0500500016 -0.0499499999 0 -1 0 9
+% Wheel PI R b0,b1,b2,a1,a2,limit 0.04005 -0.0399499983 0 -1 0 9
+% Heading b0,b1,b2,a1,a2,limit 4.9968791 -4.99063683 0 -0.997503102 0 2.5
+% Yaw rate b0,b1,b2,a1,a2,limit 2.5062499 -2.4937501 0 -1 0 2.5
+% Reference limiters KpLV,KpLT,Lim_VL,Lim_VU,Lim_TL,Lim_TU 25 25 -6 6 -2.5 2.5
+% 1 time (sec)
+% 2 state
+% 3   forward velocity reference (m/s)
+% 4-5 commanded motor voltage (left,right) (V, wheel PI output; not measured terminal voltage)
+% 6-7 Encoder count (left, right)
+% 8-9 motor vel (left, right) (rad/s)
+% 10  Battery voltage (V)
+% 11-13 pose (x,y,theta) (m, m, rad)
+% 14 total distance (m, trapezoidal)
+% 15-16 legacy calibrated current (left, right) (A), forward-positive
+% 17 capture timestamp (us since start), ADC read follows actuator update
+% 18-19 raw current ADC counts (left A1, right A0), 12 bit
+% 20-21 signed PWM request (left,right), forward-positive, full scale 4096
+% 22 driver flags: bits 0/1 enable L/R, bits 2/3 sleeping L/R
+% 23-24 encoder estimate delay (left,right) (s)
+% 25-26 wheel PI outputs (left,right) (V)
+% 27-28 estimator velocity and yaw rate (m/s, rad/s)
+% 29 magnetometer heading (rad, diagnostic only, NaN if unavailable)
+% 30-31 controller setpoint (left,right) (motor rad/s)
+% 32 yaw-rate reference (rad/s)
+% 33-37 KF state [v, omega, wrapped dead-reckoned heading, b_a, reserved]
+%       (m/s, rad/s, rad, m/s^2, 0)
+% 38 forward-velocity control error (vCmd - v) (m/s)
+% 39 yaw-rate PID error (omegaRefLim - omega) (rad/s)
+% 40 outer-loop forward-velocity command (m/s)
+% 41 outer-loop yaw-rate command (rad/s)
+% 42-43 filtered wheel PI feedback (left,right) (motor rad/s)
+% 44-45 AS5X47 wheel velocity (left,right) (m/s, forward-positive)
+% 46 desired heading (rad)
+% 47 actual heading-controller error (rad)
+% 48 limited turn reference before yaw correction (rad/s)
+% 49 heading-controller correction (rad/s)
+% 50 forward acceleration used by KF predict (m/s^2)
+% 51 yaw rate used by KF gyro update (rad/s)
+% 52-55 KF innovation (gyro, wheel v, wheel omega, reserved)
+% 56 KF update mask (same bits as calibration column 4)
+% 57 diagnostic flags: bit0 KF feedback, bit1 KF healthy, bit2 AS5 valid, bit3 AS5 fresh, bit4 encoder fallback, bits5/6 wheel L/R saturation, bit7 heading saturation, bit8 yaw-rate saturation, bit9 gyro fresh, bit10 gyro offset done, bit11 gyro config valid, bit12 accel fresh, bit13 gyro saturated, bits14/15 sustained wheel/IMU accel/yaw disagreement
+% 58-60 gyro raw (x,y,z) (deg/s, offset-corrected)
+% 61-63 accel raw (x,y,z) (g)
+% 64 total angle (rad, unwrapped since start)
+% 65 yaw-rate PID output (rad/s)
+% 66-67 AS5047P/AS5147 MAG L/R (14-bit field magnitude counts, CS 24/25)
+% 68-69 AS5047P/AS5147 ANGLECOM L/R (native motor-shaft counts, 16384/rev)
+% 70-71 AS5047P/AS5147 DIAAGC L/R (bits 7:0 AGC, 8 LF, 9 COF, 10 MAGH, 11 MAGL)
+% 66-71: -1 if unread or SPI error/parity failure; MAG and DIAAGC sampled every 16 ticks, angle every tick.
+% Static gains: no covariance is propagated or logged.
+% Current A/count 0.0045000 offsets L/R 0.260000 -0.275000
+% PWM frequency Hz 80000
+% Voltage columns 4-5 are requests, NOT measured terminal voltages.
+% Driver assumes supply loss 1 V, adds +/-0.4 V; battery <5.5 V uses 11.1 V fallback.
+% LQR: columns 39/47 are route yaw/heading errors; unused PID stages 48/49/65 are zero.
+0.0000 10 0.00 0.00 0.00 0 0 0.00 0.00 11.91 0.0000 0.0000 0.0000 0.0000 -0.122500 0.134500 49 2133 2139 0 0 3 0.0000000 0.0000000 0.0000 0.0000 0.0000 0.0000 nan 0 0 0 0 0 0.0073285657 0 0 0 0 0 0 0 0 0 0 0.0073285657 0 0 0 0 0 0.00257140584 -0.000658136269 -0.00760702929 0 1 7687 -0.158508301 -0.892120361 0.594390869 -0.503173828 0.0181884766 0.940917969 0 0 0 -1 0 0 -1 -1
+0.0180 10 0.00 0.01 -0.00 0 0 0.00 0.00 11.90 -0.0000 -0.0000 0.0002 -0.0000 -0.118000 0.130000 18238 2132 2138 154 -151 3 0.0000000 0.0000000 0.0120 -0.0039 -0.0022 0.0199 nan 0.23507601 -0.094901219 0 -0.00215095212 0.019897813 0.00754661113 -3.85179956e-05 0 0.00238092639 -0.019897813 0.000229974277 -0.00773384143 0 0 0 0 0.0073285657 -0.000218045432 0 0 -0.0237672925 0.0244914852 0.00581276976 0.00207833783 -0.0152704678 0 1 7687 -0.860412598 -2.87576294 1.20474243 -0.512329102 0.0167236328 0.939697266 0.000218045432 0 0 0 0 0 0 0
+0.0370 10 0.00 0.04 -0.02 0 0 0.00 0.00 11.92 -0.0000 -0.0000 0.0008 -0.0000 -0.109000 0.125500 37238 2130 2137 165 -158 3 0.0000000 0.0000000 0.0413 -0.0226 0.0014 0.0411 nan 0.796793163 -0.544883251 0 0.00136089046 0.0411342271 0.0081371665 -6.60058649e-05 0 -0.000947600696 -0.0411342271 0.000413289788 -0.0314455405 0 0 0 0 0.0073285657 -0.000808600802 0 0 0.179973423 0.0421769954 0.00131950527 -0.000466374302 -0.0359638743 0 1 7687 -1.07403564 -0.678497314 2.18130493 -0.530151367 0.0217285156 0.928955078 0.000808600802 0 0 0 0 0 0 0
+0.0560 10 0.00 0.07 -0.06 0 0 0.00 0.00 11.90 0.0000 0.0000 0.0016 0.0000 -0.122500 0.116500 56238 2133 2135 175 -173 3 0.0000000 0.0000000 0.0682 -0.0620 0.0034 0.0471 nan 1.29229593 -1.47627056 0 0.0033966098 0.0471069627 0.00897567254 3.51351082e-05 0 -0.00369844283 -0.0471069627 -0.000301833119 -0.0648882762 0 0 0 0 0.0073285657 -0.00164710684 0 0 0.189739287 0.0492411852 0.00270061567 -0.00328773516 -0.0454144627 0 1 7687 -1.409729 -1.59402466 2.48648071 -0.532226562 0.015625 0.930786133 0.00164710684 0 0 0 0 0 0 0
+0.0750 10 0.00 0.09 -0.11 0 0 0.00 0.00 11.90 0.0001 0.0000 0.0026 0.0001 -0.131500 0.130000 75282 2135 2138 184 -190 3 0.0000000 0.0000000 0.0914 -0.1078 0.0050 0.0516 nan 1.69722867 -2.51947713 0 0.00504716812 0.0515867546 0.00996320602 0.000230799385 0 -0.00639616977 -0.0515867546 -0.00134900142 -0.0988290459 0 0 0 0 0.0073285657 -0.00263464032 0 0 0.126745999 0.0494138263 -0.00274959207 -0.00580269564 -0.0529079586 0 1 7687 -1.47076416 -1.13626099 2.45596313 -0.527587891 0.0224609375 0.935913086 0.00263464032 0 0 0 0 0 0 0
+0.0940 10 0.00 0.10 -0.13 0 0 0.00 0.00 11.90 0.0002 0.0000 0.0033 0.0002 -0.127000 0.121000 94238 2134 2136 186 -200 3 0.0000000 0.0000000 0.0972 -0.1330 0.0035 0.0186 nan 1.74619925 -3.01468062 0 0.00347347162 0.0185581092 0.0106703965 0.000422234181 0 -0.00555457361 -0.0185581092 -0.00208110223 -0.111583121 0 0 0 0 0.0073285657 -0.0033418308 0 0 -0.129844159 0.0094782114 -0.0114895795 -0.00464622909 -0.0233211201 0 1 7687 -0.219543457 -0.220733643 0.502838135 -0.504150391 0.0187988281 0.947509766 0.0033418308 0 0 0 0 0 0 0
+0.1130 10 0.00 0.08 -0.11 0 0 0.00 0.00 11.91 0.0002 0.0000 0.0034 0.0002 -0.109000 0.139000 113238 2130 2140 181 -193 3 0.0000000 0.0000000 0.0843 -0.1146 -0.0010 0.0031 nan 1.427950

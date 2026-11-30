@@ -25,10 +25,11 @@ or `cal route pivot` for its matched stop-and-turn comparison. The commands
 `cal controller pid` and `cal controller lqr` select the original pivot course.
 Use `cal route balanced` to return to the default course, or
 `cal route sprint` for the 10 s target. [Simulated results and trial procedure](LQR.md#faster-moving-turn-trials)
+Select `cal route balanced280` for the heading-weight trial on the same course. [Controller comparison procedure](LQR.md#balanced-heading-weight-trial)
 Use `cal lqrid` for the 18 s wheel-PI identification experiment.
 The start button uses a stationary floor bias check. Place the robot on the course and look for
 `stationary floor bias ready=1` in `cal status` before starting. The measured speed and
-traction trials use `cal envelope`. Confirm `firmware=floor-route-v4` in `cal status` and `calArmed=1` before starting the one-shot maneuver. The encoder/IMU screen runs without a camera. [Floor procedure](LQR.md#floor-experiment-and-faster-route-trials)
+traction trials use `cal envelope`. Confirm `firmware=floor-route-v5` in `cal status` and `calArmed=1` before starting the one-shot maneuver. The encoder/IMU screen runs without a camera. [Floor procedure](LQR.md#floor-experiment-and-faster-route-trials)
 The capture procedure, gain reproduction commands and score definitions are in
 [Lecture 10 LQR trials](LQR.md).
 
@@ -247,7 +248,7 @@ starting another.
 | `cal lqrid` | wheel PI | 100 Hz, 18 s | Arm, then press start on the floor. |
 | `cal envelope SHAPE V A B R ALPHA CLEAR STOP` | route LQR and wheel PI | 100 Hz, up to 18 s | One bounded straight, arc or moving turn per press. |
 | `cal route score\|fast` | off | - | Select a measured candidate after generating the floor route table and rebuilding. |
-| `cal route balanced\|sprint` | off | - | Select a model-based faster course while idle. A second button press during the run stops the robot. |
+| `cal route balanced\|balanced280\|sprint` | off | - | Select a model-based faster course while idle. A second button press during the run stops the robot. |
 | `cal route smooth\|pivot` | off | - | Select the moving-turn or matched pivot LQR trial while idle. |
 | `cal controller pid\|lqr` | off | - | Select the outer loop for the next route. |
 | `cal mag` | off | ~143 Hz, 15 s | Rotate the robot 360 degrees by hand and back. |
