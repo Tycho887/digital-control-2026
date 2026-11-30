@@ -65,10 +65,36 @@ void check(const SmoothPath &path)
   assert(run.phase == InvalidInput);
 }
 
+void checkBalancedCircle()
+{
+  const auto &path = balanced::optimizedPath;
+  const float arcStart = path.boundaries[1], arcEnd = path.boundaries[2];
+  const float start = arcStart + 1.0f, end = arcEnd - 0.10f;
+  assert(std::abs(path.arcCruise - 0.55f) < 1e-6f);
+  State run;
+  auto checkSpeed = [&](float distance, float expected) {
+    auto ref = smoothCommand(path, run, 5.0f, distance, expected, expected/radius);
+    assert(run.phase == Arc);
+    assert(std::abs(ref.velocity - expected) < 1e-5f);
+    assert(std::abs(ref.yawRate - expected/radius) < 1e-5f);
+  };
+  // At 0.50 m/s² each ramp spans 0.10 m and v² is affine in distance.
+  const float halfway = std::sqrt((0.45f*0.45f + 0.55f*0.55f) / 2);
+  checkSpeed(arcStart, 0.45f);
+  checkSpeed(start, 0.45f);
+  checkSpeed(start + 0.05f, halfway);
+  checkSpeed(start + 0.10f, 0.55f);
+  checkSpeed((start + end) / 2, 0.55f);
+  checkSpeed(end - 0.10f, 0.55f);
+  checkSpeed(end - 0.05f, halfway);
+  checkSpeed(end, 0.45f);
+}
+
 int main()
 {
   check(optimizedPath);
   check(balanced::optimizedPath);
+  checkBalancedCircle();
   check(sprint::optimizedPath);
   std::puts("PASS baseline, balanced and sprint geometry, progress, moving turns, stopping and deadline");
 }

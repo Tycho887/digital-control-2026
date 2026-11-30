@@ -162,7 +162,7 @@ const char *trialName(RouteTrial trial)
     default: return "original";
   }
 }
-constexpr char firmwareVersion[] = "floor-route-v3";
+constexpr char firmwareVersion[] = "floor-route-v4";
 floortrial::SlipScreen slipScreen;
 floortrial::BiasWindow floorBias;
 floortrial::Profile armedProfile{}, runProfile{};
@@ -2700,7 +2700,7 @@ bool decodeExperiment(const char *buf)
     else if (argLength == 14 && !strncmp(p, "route balanced", 14))
     {
       selectedTrial = RouteTrial::Balanced;
-      usb.send("% model-based minimum-score LQR trial selected; press start\r\n");
+      usb.send("% balanced late-circle LQR route selected; press start\r\n");
     }
     else if (argLength == 12 && !strncmp(p, "route sprint", 12))
     {

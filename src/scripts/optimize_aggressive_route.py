@@ -88,6 +88,33 @@ def search(simulate, min_turn_speed):
             min(sprint.values(), key=lambda trial: trial.result["score"]), len(visited), completed, moving)
 
 
+def balanced_late_arc(bearing):
+    """Retain the floor-tested balanced corners and speed up the later circular segment."""
+    trims = (.268, .100)
+    yaw, alpha = 2., 8.
+    limits = Limits(speed=.85, arc=.45, accel=1.50, brake=1.25, lateral=LATERAL)
+    path = make_path(trims, bearing, yaw, alpha, limits)
+    cruise, ramp = .55, .50
+    arc_start, arc_end = path.joins[1:3].astype(float)
+    start, end = arc_start + 1., arc_end - .10
+    # With linear interpolation of v² in distance, dq/ds = 2*a on each ramp.
+    ramp_length = (cruise**2 - limits.arc**2) / (2*ramp)
+    stations = [start, start + ramp_length, end - ramp_length, end]
+    if stations[1] >= stations[2]:
+        raise ValueError("Circular segment is too short for the balanced ramps")
+    original = path.knots.astype(float)
+    distances = np.union1d(original[:, 0], stations)
+    knots = np.column_stack([distances, *[np.interp(distances, original[:, 0], column)
+                                          for column in original[:, 1:].T]])
+    inside = (distances >= start) & (distances <= end)
+    if not np.allclose(knots[inside, 3], limits.arc**2):
+        raise ValueError("Late-circle ramps overlap an existing speed transition")
+    knots[inside, 3] = np.interp(distances[inside], stations,
+                                 [limits.arc**2, cruise**2, cruise**2, limits.arc**2])
+    path = replace(path, knots=knots.astype(np.float32), limits=replace(limits, arc=cruise))
+    return path, trims, yaw, alpha
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--design", type=Path, default=ROOT/"src/lqr_results/design.json")
@@ -116,15 +143,20 @@ def main():
             raise ValueError("Reconstructed baseline differs from the recorded baseline table")
         accel_only = simulate(trims, replace(baseline.path.limits, accel=1.25, brake=1.25), *turning)
         min_turn_speed = baseline.result["min_blend_speed_mps"]
-        balanced, sprint, count, completed, moving = search(simulate, min_turn_speed)
-        trials = dict(baseline=baseline, acceleration_only=accel_only, balanced=balanced, sprint=sprint)
+        uniform, sprint, count, completed, moving = search(simulate, min_turn_speed)
+        path, trims, yaw, alpha = balanced_late_arc(bearing)
+        balanced = Trial(path, trims, yaw, alpha, evaluate(binary, model, path, "smooth"))
+        if not balanced.result["completed"] or balanced.result["min_blend_speed_mps"] < min_turn_speed:
+            raise ValueError("Late-circle balanced trial failed the course or minimum turn speed")
+        trials = dict(baseline=baseline, acceleration_only=accel_only, uniform_balanced=uniform,
+                      balanced=balanced, sprint=sprint)
         report = dict(source="closed-loop simulation with assumed trial limits", target_s=TARGET_S,
                       gain_version=gains.split('version[] = "')[1].split('"')[0],
                       exit_geometry=reference["exit_geometry"], min_blend_speed_required_mps=min_turn_speed,
                       candidates=count, completed_candidates=completed, meeting_turn_speed=moving,
                       **{name: trial.summary() for name, trial in trials.items()})
         traces = []
-        for trial, label, color in ((baseline, "Baseline", "#575757"), (balanced, "Lowest T + E", "#186e80"),
+        for trial, label, color in ((baseline, "Baseline", "#575757"), (balanced, "Balanced (late circle)", "#186e80"),
                                     (sprint, "Lowest T + E within 10 s", "#a86020")):
             trace = tmp/"trace.txt"
             evaluate(binary, model, trial.path, "smooth", trace)

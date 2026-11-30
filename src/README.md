@@ -18,7 +18,9 @@ startup output, then press the robot's run button once. A completed run is
 sent and saved automatically; no `log` command is required.
 
 After upload or power-on, the start button runs the **balanced** Lecture 10 course
-with moving turns and the 100 Hz LQR. Select `cal route smooth` for the slower baseline
+with moving turns and the 100 Hz LQR. It holds 0.45 m/s for the first metre of the circle,
+then ramps to 0.55 m/s and returns to 0.45 m/s before the exit turn.
+Select `cal route smooth` for the slower baseline
 or `cal route pivot` for its matched stop-and-turn comparison. The commands
 `cal controller pid` and `cal controller lqr` select the original pivot course.
 Use `cal route balanced` to return to the default course, or
@@ -26,7 +28,7 @@ Use `cal route balanced` to return to the default course, or
 Use `cal lqrid` for the 18 s wheel-PI identification experiment.
 The start button uses a stationary floor bias check. Place the robot on the course and look for
 `stationary floor bias ready=1` in `cal status` before starting. The measured speed and
-traction trials use `cal envelope`. Confirm `firmware=floor-route-v3` in `cal status` and `calArmed=1` before starting the one-shot maneuver. The encoder/IMU screen runs without a camera. [Floor procedure](LQR.md#floor-experiment-and-faster-route-trials)
+traction trials use `cal envelope`. Confirm `firmware=floor-route-v4` in `cal status` and `calArmed=1` before starting the one-shot maneuver. The encoder/IMU screen runs without a camera. [Floor procedure](LQR.md#floor-experiment-and-faster-route-trials)
 The capture procedure, gain reproduction commands and score definitions are in
 [Lecture 10 LQR trials](LQR.md).
 

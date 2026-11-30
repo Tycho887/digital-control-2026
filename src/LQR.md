@@ -28,7 +28,7 @@ For a full-route run, add `--floor-error-cm 3.2` to a single-log analyzer invoca
 
 ## Moving-turn trajectory
 
-After uploading or power-cycling, press start to run the balanced course. To verify the selection before driving, send `cal status` and look for `routeController=lqr-fbbf7fd75a routeShape=smooth-c8d07b5aea`. In the completed log, phase 25 is the moving entry turn and phase 26 is the moving exit turn. Select `cal route smooth` for the slower moving-turn baseline described below, or `cal route pivot` for its matched pivot comparison. The original pivot-course runs are available with `cal controller pid` and `cal controller lqr`.
+After uploading or power-cycling, press start to run the balanced course. To verify the selection before driving, send `cal status` and look for `routeController=lqr-fbbf7fd75a routeShape=smooth-1ae7fee7a5`. In the completed log, phase 25 is the moving entry turn and phase 26 is the moving exit turn. Select `cal route smooth` for the slower moving-turn baseline described below, or `cal route pivot` for its matched pivot comparison. The original pivot-course runs are available with `cal controller pid` and `cal controller lqr`.
 
 The supplied table commands a **parallel return at 180° from entry**. With a 0.50 m circle radius and a 0.30 m gap this takes a 72.54° clockwise turn from the exit tangent. For a floor marking with a 90° clockwise turn from the tangent, pass `--exit right-angle` to both design scripts and rebuild. That marking places the final straight at 162.54°. The smooth trial and its matched pivot trial score against the selected marking.
 
@@ -57,10 +57,13 @@ The November 25 12:24:01 floor run completed the baseline in 21.504 s, with 4.38
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Baseline | 0.30 / 0.25 | 0.40 / 0.40 | 21.30 | 3.00 | 24.30 | 0.153 |
 | Baseline with stronger ramps | 0.30 / 0.25 | 1.25 / 1.25 | 20.87 | 3.00 | 23.88 | 0.153 |
-| Balanced | 0.85 / 0.45 | 1.50 / 1.25 | 11.22 | 4.92 | 16.13 | 0.165 |
+| Previous balanced | 0.85 / 0.45 | 1.50 / 1.25 | 11.22 | 4.92 | 16.13 | 0.165 |
+| Balanced with late-circle acceleration | 0.85 / 0.55 | 1.50 / 1.25 | 10.70 | 4.92 | 15.62 | 0.165 |
 | Sprint | 0.85 / 0.60 | 1.50 / 1.25 | 9.89 | 8.50 | 18.39 | 0.165 |
 
-The optimizer varied the straight and arc speeds independently, the launch and braking ramps, the steering limits and both corner trims. Of 2,718 completed simulations, 1,277 maintained the baseline's minimum simulated turn speed. Balanced had the lowest T + E in that set. Sprint had the lowest T + E among those finishing within 10 s. Both use the parallel return, initial rest and final stop capture. The selected reference caps for yaw rate, yaw acceleration and lateral acceleration were 2.0 rad/s, 8.0 rad/s² and 1.0 m/s². [Course and speed comparison](lqr_results/aggressive/comparison.png) · [Limits, endpoint errors and simulation results](lqr_results/aggressive/result.json)
+The optimizer varied the straight and arc speeds independently, the launch and braking ramps, the steering limits and both corner trims. Of 2,718 completed simulations with a single arc speed cap, 1,277 maintained the baseline's minimum simulated turn speed. The previous balanced profile had the lowest T + E in that set. Sprint had the lowest T + E among those finishing within 10 s. Both use the parallel return, initial rest and final stop capture. The selected reference caps for yaw rate, yaw acceleration and lateral acceleration were 2.0 rad/s, 8.0 rad/s² and 1.0 m/s². [Course and speed comparison](lqr_results/aggressive/comparison.png) · [Limits, endpoint errors and simulation results](lqr_results/aggressive/result.json)
+
+The 12:38:15 floor run of the previous balanced profile scored 11.311 s + 3.520 cm peak onboard error = 14.831. During the 5.529 s circular arc, median estimated speed was 0.445 m/s at a 0.450 m/s reference, and the peak wheel command was 2.68 V. The new balanced profile holds 0.45 m/s for the first 1.00 m after phase 22 begins. It then accelerates at 0.50 m/s² to 0.55 m/s and brakes at 0.50 m/s² to reach 0.45 m/s at 0.10 m before the exit blend. Each ramp spans 0.10 m. In the next log, compare the phase 22 speed reference and estimate, elapsed time and onboard score with the 12:38:15 run. [Previous balanced floor run](logs/device-monitor-261125-123815.log)
 
 The simulated peak wheel requests were 7.66 V for balanced and 7.76 V for sprint, both below the 9 V limit. The same model predicts 4.33 V for the baseline where the log shows 2.27 V. Use the floor voltage, speed and slip diagnostics to evaluate each trial. The model was fitted at low speed and assumes rolling contact.
 
@@ -72,8 +75,8 @@ uv run --isolated --locked --python 3.12 python -B src/scripts/optimize_aggressi
 pio run -d src
 ```
 
-1. Upload the build and check `cal status` for `firmware=floor-route-v3`. Use the floor envelope trials below to work up to the proposed speeds and check braking distance and turning grip on the course surface.
-2. Balanced is selected at boot. After another trial, reselect it while idle with `cal route balanced`. Check `routeShape=smooth-c8d07b5aea`, `routeController=lqr-fbbf7fd75a` and `stationary floor bias ready=1`, then press start. A second press or `cal stop` ends the run.
+1. Upload the build and check `cal status` for `firmware=floor-route-v4`. Use the floor envelope trials below to work up to the proposed speeds and check braking distance and turning grip on the course surface.
+2. Balanced is selected at boot. After another trial, reselect it while idle with `cal route balanced`. Check `routeShape=smooth-1ae7fee7a5`, `routeController=lqr-fbbf7fd75a` and `stationary floor bias ready=1`, then press start. A second press or `cal stop` ends the run.
 3. Compare the finished run with `cal route smooth` from the same start mark. Score the onboard estimate and review encoder/IMU disagreements with `python src/scripts/floor_envelope.py score <log>`. For a 10 s trial, select `cal route sprint` and check `routeShape=smooth-83f4fb5247`.
 
 ## November 25 oscillation and exit alignment
@@ -130,7 +133,7 @@ The baseline smooth path is 5.263 m long. With the 0.20 s initial rest and 0.60 
 
 ### Identify the firmware and selected experiment
 
-Send `cal status`. The November 25 floor capture used `firmware=floor-slip-v1`. The current image reports `firmware=floor-route-v3` and boots with the balanced parallel-return course `routeShape=smooth-c8d07b5aea`. After a successful `cal envelope` command, look for `routeShape=envelope calMode=envelope calArmed=1` before the button press. A completed envelope log contains `% Floor envelope straight`, `arc` or `blend` and a 10 ms log interval. The one-shot selection expires after that maneuver.
+Send `cal status`. The November 25 floor capture used `firmware=floor-slip-v1`. The current image reports `firmware=floor-route-v4` and boots with the balanced parallel-return course `routeShape=smooth-1ae7fee7a5`. After a successful `cal envelope` command, look for `routeShape=envelope calMode=envelope calArmed=1` before the button press. A completed envelope log contains `% Floor envelope straight`, `arc` or `blend` and a 10 ms log interval. The one-shot selection expires after that maneuver.
 
 The November 25 12:02:37 capture contains the floor bias and smooth-launch headers from the preceding experiment firmware. It ran the baseline route at a 19 ms log interval. T was 21.615 s, onboard E was 3.55 cm, encoder travel was 5.270 m and fused travel was 5.303 m. Replaying the buffered encoder and IMU samples in 100 ms windows gives peak disagreements of 0.535 m/s² longitudinally and 0.171 rad/s in yaw. The proposed thresholds registered zero sustained events on this run.
 
