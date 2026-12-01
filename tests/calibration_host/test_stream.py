@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthetic checks for src/scripts/analyze_stream.py.
+"""Synthetic checks for src/scripts/analysis/analyze_stream.py.
 
 Run with the repository Python (numpy is required):
 
@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-ANALYZER = ROOT / "src" / "scripts" / "analyze_stream.py"
+ANALYZER = ROOT / "src" / "scripts" / "analysis" / "analyze_stream.py"
 N_COLUMNS = 19
 
 

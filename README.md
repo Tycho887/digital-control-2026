@@ -1,6 +1,6 @@
 # Digital Control 2026
 
-Course work and robot experiments, organized by week.
+Course work and robot experiments, organized by week. For trajectory optimization, Kalman tuning and log plotting, start with the [three experiment commands](src/README.md#three-experiment-commands).
 
 | Directory | Contents |
 | --- | --- |

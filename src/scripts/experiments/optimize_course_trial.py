@@ -1,32 +1,13 @@
 """Select circle ramps by simulated T + E on the floor-tested Lecture 10 marking."""
 import argparse
-from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
 
-import numpy as np
 
-from design_route_lqr import build_simulator
-from optimize_aggressive_route import balanced_late_arc
-from optimize_smooth_route import ROOT, RADIUS, cpp_header, evaluate, exit_bearing, path_version, verify_profile
-
-
-def circle_profile(balanced, target, accel, brake):
-    """Fastest squared-speed envelope between the fixed balanced junction speeds."""
-    s, heading, curvature, squared = balanced.knots.T.astype(float)
-    start, end = balanced.joins[1:3].astype(float)
-    entry, exit_speed_sq = np.interp([start, end], s, squared)
-    cruise_start = start + (target**2 - entry) / (2 * accel)
-    cruise_end = end - (target**2 - exit_speed_sq) / (2 * brake)
-    if not start < cruise_start < cruise_end < end:
-        return None
-    arc_s = np.array([start, cruise_start, cruise_end, end])
-    arc = np.column_stack((arc_s, np.interp(arc_s, s, heading),
-                           np.full(4, 1 / RADIUS), [entry, target**2, target**2, exit_speed_sq]))
-    knots = np.vstack((balanced.knots[s < start], arc, balanced.knots[s > end])).astype(np.float32)
-    limits = replace(balanced.limits, arc=target, lateral=max(balanced.limits.lateral, target**2 / RADIUS))
-    return replace(balanced, knots=knots, limits=limits)
+from ..trajectory.simulation import build_simulator, evaluate
+from .optimize_aggressive_route import balanced_late_arc
+from ..trajectory.route import ROOT, RADIUS, circle_profile, cpp_header, exit_bearing, path_version, verify_profile
 
 
 def main():

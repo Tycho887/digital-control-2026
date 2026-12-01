@@ -3,16 +3,13 @@ import json
 from pathlib import Path
 import tempfile
 
-from design_route_lqr import build_simulator
-from optimize_course_trial import circle_profile
-from optimize_smooth_route import ROOT, Limits, cpp_header, evaluate, exit_bearing, make_path, path_version, verify_profile
+from ..trajectory.simulation import build_simulator, evaluate
+from ..trajectory.course import course_path
+from ..trajectory.route import ROOT, cpp_header, path_version
 
 
 def main():
-    limits = Limits(speed=1., arc=.45, accel=1.50, brake=1.25, lateral=1.)
-    base = make_path((.12, .10), exit_bearing("parallel"), 2., 8., limits)
-    path = circle_profile(base, .80, .50, .80)
-    verify_profile(path, 2., 8.)
+    path = course_path()
     model = json.loads((ROOT / "src/lqr_results/design.json").read_text())
     report = {"source": "closed-loop simulation", "path_version": path_version(path)}
     with tempfile.TemporaryDirectory() as work:

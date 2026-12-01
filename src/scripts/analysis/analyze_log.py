@@ -197,7 +197,7 @@ def print_summary(path, t, state, data):
 
 
 def main():
-    default_logs = Path(__file__).resolve().parents[1] / "logs"
+    default_logs = Path(__file__).resolve().parents[2] / "logs"
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "log", nargs="?", type=Path,

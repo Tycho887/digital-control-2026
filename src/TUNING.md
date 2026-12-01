@@ -32,7 +32,8 @@ before another run; an unsent capture is retained until the monitor connects.
 Run the existing MATLAB plotting script from the repository root:
 
 ```matlab
-run('src/scripts/plot_latest_log.m');
+addpath('src/scripts');
+report = log_plotting();
 ```
 
 It selects the newest compatible log, shows **Turn-rate calibration sequence**,
@@ -48,11 +49,11 @@ offset; they do not independently prove a correct wheelbase or gyro scale.
 For a text report on the computer:
 
 ```sh
-.venv/bin/python src/scripts/analyze_turn_rate_calibration.py
+.venv/bin/python -m src.scripts.analysis.analyze_turn_rate_calibration
 ```
 
 Both tools select the last turn-rate capture if one monitor file contains
-several runs. A normal format-4 trajectory still works with `plot_latest_log.m`.
+several runs. A normal format-4 trajectory still works with `log_plotting()`.
 
 Repeat the same button sequence with the robot secured upside down and its
 wheels clear to compare motor-on and motor-off gyro noise. No firmware change
@@ -106,8 +107,8 @@ send `cal stop`. Use one rotation per capture, and repeat clockwise in a
 separate capture. Save each monitor log.
 
 ```sh
-.venv/bin/python src/scripts/analyze_tuning.py rotation CCW.log --angle-deg 360
-.venv/bin/python src/scripts/analyze_tuning.py rotation CW.log --angle-deg -360
+.venv/bin/python -m src.scripts.analysis.analyze_tuning rotation CCW.log --angle-deg 360
+.venv/bin/python -m src.scripts.analysis.analyze_tuning rotation CW.log --angle-deg -360
 ```
 
 The tool integrates all axes, removes residual offsets using the stationary
@@ -131,7 +132,7 @@ control. It travels about one metre forward and back; allow room to stop.
 The completed log prints automatically; `cal log` reprints it.
 
 ```sh
-.venv/bin/python src/scripts/analyze_tuning.py capture TRACK.log
+.venv/bin/python -m src.scripts.analysis.analyze_tuning capture TRACK.log
 ```
 
 Compare each wheel's rise time, overshoot, final error, command variation,
@@ -188,8 +189,8 @@ contains actual speed/yaw changes; it is not automatically sensor variance.
 Only use wheel noise estimates from calibrated, steady, nonslipping motion.
 
 ```matlab
-addpath('kalman_filter_tuning');
-g = solve_dare(struct('sigma_gyro_dps', measuredGyroSigma, ...
+addpath('src/scripts');
+g = kf_tune(struct('sigma_gyro_dps', measuredGyroSigma, ...
     'sigma_accel', measuredAccelSigma, ...
     'sigma_wheel_v', measuredWheelVSigma, ...
     'sigma_wheel_omega', measuredWheelYawSigma));

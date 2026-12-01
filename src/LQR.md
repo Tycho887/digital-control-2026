@@ -4,6 +4,8 @@ The route score is **T + E**. T is elapsed wall time in seconds from the start o
 
 The Teensy evaluates E every control tick from odometry rotated into the starting frame. The completed log header gives T, E and their sum. For older captures the analyzer estimates them from the last logged timestamp and the sampled poses, so the elapsed time can be short by one log period and peak error can be missed between rows. For the physical score, measure peak centerline deviation independently over the full route, for example from an overhead video calibrated against the floor markings.
 
+Run the [current v11 baseline and exit-blend search](README.md#three-experiment-commands) first to reproduce the deployed route. The sections below document the identification and earlier experiments.
+
 ## First floor session
 
 1. Upload the firmware with PlatformIO **Upload and Monitor**. Wait for logging and gyro readiness. Put the robot on the test surface with clearance for about 1.7 m of commanded forward travel and both turn directions.
@@ -16,10 +18,10 @@ In the serial monitor, `cal status` reports the selected route controller and ga
 Commands below run from the repository root. A monitor file can contain several buffered runs. Append `#1`, `#2`, etc. to select one, or omit the suffix for the last. The analyzer labels calibration retransmissions as separate blocks. The fitter checks for duplicate samples across the training and validation sets.
 
 ```sh
-uv run --isolated --locked --python 3.12 python src/scripts/lqr_data.py \
+uv run --isolated --locked --python 3.12 python -m src.scripts.analysis.lqr_data \
   'src/logs/session.log#1' 'src/logs/session.log#2' --outdir /tmp/lqr-captures
 
-uv run --isolated --locked --python 3.12 python src/scripts/design_route_lqr.py \
+uv run --isolated --locked --python 3.12 python -m src.scripts.trajectory.design_route_lqr \
   --train 'src/logs/session.log#1' --validate 'src/logs/session.log#2' \
   --outdir /tmp/lqr-trial
 ```
@@ -35,7 +37,7 @@ The supplied table commands a **parallel return at 180° from entry**. With a 0.
 The Python optimizer replaces each corner with a quintic curve that matches the adjacent marking's position, tangent and curvature at each end. It varies how much length to trim at the two corners. For each geometry it solves a linear program for squared speed along the path, bounding forward acceleration, yaw rate and yaw acceleration. It ranks candidates by closed-loop **T + E** using the fitted plant, the firmware LQR and the wheel-voltage limits. E is measured against the original marked straights and circle. The search covers a family of corner shapes and gives a model-based candidate for floor testing.
 
 ```sh
-uv run --isolated --locked --python 3.12 python -B src/scripts/optimize_smooth_route.py \
+uv run --isolated --locked --python 3.12 python -B -m src.scripts.experiments.optimize_smooth_route \
   --exit parallel --outdir src/lqr_results/smooth --header src/src/smooth_route_table.h
 pio run -d src
 ```
@@ -70,14 +72,14 @@ The simulated peak wheel requests were 7.66 V for balanced and 7.76 V for sprint
 The firmware includes both tables. To regenerate them and build from the repository root, run
 
 ```sh
-uv run --isolated --locked --python 3.12 python -B src/scripts/optimize_aggressive_route.py \
+uv run --isolated --locked --python 3.12 python -B -m src.scripts.experiments.optimize_aggressive_route \
   --outdir src/lqr_results/aggressive --header src/src/aggressive_route_table.h
 pio run -d src
 ```
 
-1. Upload the build and check `cal status` for `firmware=floor-route-v10`. Use the floor envelope trials below to work up to the proposed speeds and check braking distance and turning grip on the course surface.
+1. Upload the build and check `cal status` for `firmware=floor-route-v11`. Use the floor envelope trials below to work up to the proposed speeds and check braking distance and turning grip on the course surface.
 2. Select the balanced course while idle with `cal route balanced`. Check `routeShape=smooth-1ae7fee7a5`, `routeController=lqr-fbbf7fd75a` and `stationary floor bias ready=1`, then press start. A second press or `cal stop` ends the run.
-3. Compare the finished run with `cal route smooth` from the same start mark. Score the onboard estimate and review encoder/IMU disagreements with `python src/scripts/floor_envelope.py score <log>`. For a 10 s trial, select `cal route sprint` and check `routeShape=smooth-83f4fb5247`.
+3. Compare the finished run with `cal route smooth` from the same start mark. Score the onboard estimate and review encoder/IMU disagreements with `python -m src.scripts.analysis.floor_envelope score <log>`. For a 10 s trial, select `cal route sprint` and check `routeShape=smooth-83f4fb5247`.
 
 ### Balanced heading-weight trial
 
@@ -93,7 +95,7 @@ Both use the 100 Hz LQR, speed and yaw weights of 100 and 12, command-change pen
 Alternate the two selections for three runs each from the same start mark. Measure the signed distance from the axle midpoint to the marked finish after each stop (positive past the finish). Enter one log path per row in a CSV with header `log`, relative to the CSV directory. For multiple runs in one capture file use `file.log#1`, `file.log#2`, etc.
 
 ```sh
-uv run --isolated --locked --python 3.12 python src/scripts/floor_envelope.py compare --by-controller trials.csv
+uv run --isolated --locked --python 3.12 python -m src.scripts.analysis.floor_envelope compare --by-controller trials.csv
 ```
 
 The report groups full-rate onboard scores by controller ID and includes each run's sampled entry-turn peak error, signed along-track finish error, exit yaw-rate RMS error and wheel clipping. Compare median T + E and inspect the phase 24 yaw-rate trace for sustained oscillation. Adopt 280 if the median improves without renewed sustained exit oscillation or wheel clipping. If stopping dominates the remaining error, compare the ruler measurements with onboard finish errors and the speed at entry to phase 2 before changing braking.
@@ -112,7 +114,7 @@ Odometry displacement through the middle of each straight gives 162.89° between
 After selecting the baseline with `cal route smooth`, `cal status` should report `lqr-fbbf7fd75a` and `smooth-19f2eb310c`. Run the analyzer on the next capture for the same steady-exit metrics and the angle between straight legs.
 
 ```sh
-uv run --isolated --locked --python 3.12 python src/scripts/lqr_data.py \
+uv run --isolated --locked --python 3.12 python -m src.scripts.analysis.lqr_data \
   src/logs/device-monitor-261125-113345.log --outdir src/lqr_results
 ```
 
@@ -136,7 +138,7 @@ The selected diagonal Q weights are 100, 12 and 200 for speed, yaw rate and head
 To reproduce the checked-in design and calculate its state matrices, gains, candidate scores and validation plot, run the following commands. The repository ignores raw monitor logs, so another checkout needs copies of the three named captures. [Design results](lqr_results/design.json) · [Held-out prediction](lqr_results/validation.png) · [Ramped-route tracking](lqr_results/device-monitor-261125-105408_lqr.png)
 
 ```sh
-uv run --isolated --locked --python 3.12 python src/scripts/design_route_lqr.py \
+uv run --isolated --locked --python 3.12 python -m src.scripts.trajectory.design_route_lqr \
   --train src/logs/device-monitor-261125-103611.log src/logs/device-monitor-261125-104313.log \
   --validate src/logs/device-monitor-261125-105408.log --outdir src/lqr_results \
   --header src/src/lqr_gains.h
@@ -150,9 +152,15 @@ The pre-experiment firmware is checkpoint `a7db06d`. Its 11:42:17 capture ran th
 
 The baseline smooth path is 5.263 m long. With the 0.20 s initial rest and 0.60 s stop capture, a 10 s route requires 0.572 m/s average while moving. A kinematic calculation on that path gives 9.31 s at 0.85 m/s straight, 0.65 m/s arc, 1.5 m/s² acceleration and braking, 2 rad/s yaw and 8 rad/s² yaw acceleration. These values illustrate the timing target. Use the floor measurements below to set the robot's operating limits.
 
+### Local circle yaw trim
+
+The v11 power-on trial (`cal route trim`) reduces the previewed yaw-rate reference on the constant-radius circle around the farthest +x tape mark, where +x follows the entry straight. The reduction ramps smoothly from zero at 45° before the mark to 2% at 15° before it, holds through 15° past the mark, and returns to zero at 45° past it. At cruise the full reduction takes 1.600 rad/s to 1.568 rad/s. The window uses nominal path heading at the current encoder distance. Both modes use the same course table, speed profile, lateral feedback, preview and braking settings.
+
+Alternate `cal route stop` (baseline, `circleTrimPct=0`) and `cal route trim` (`circleTrimPct=2`) three times each. Record signed axle-midpoint offsets at the −45°, +x and +45° tape marks (inward negative), plus finish offset. Compare median absolute +x error, downstream error and finish accuracy. The log header identifies the applied trim. The simulator predicts about 0.6 mm additional +x reach and scores of 11.52 (baseline) and 11.56 (trim).
+
 ### Stop and wheel PI trials
 
-All four profiles follow the same Lecture 10 marking. Select one while idle. The power-on selection is `cal route stop`. The wheel PI defaults are left Kp/Ki 0.050/0.100 and right 0.040/0.100.
+All four profiles follow the same Lecture 10 marking. Select one while idle. Select `cal route stop` for the v10 braking baseline. The wheel PI defaults are left Kp/Ki 0.050/0.100 and right 0.040/0.100.
 
 | Selection | Terminal anticipation | Exit preview | Straight acceleration | Simulated T / peak E / score |
 |---|---:|---:|---:|---|
@@ -166,20 +174,20 @@ All four profiles follow the same Lecture 10 marking. Select one while idle. The
 3. **Exit.** Compare `stop` against `exit`. The 12-candidate simulation selected a 0.10 m exit trim and 140 ms exit preview. The predicted score difference is only 0.003. Use repeatable floor results to choose between them.
 4. **Acceleration.** After repeatable improvement on `exit`, compare `exit` against `accel`. Check acceleration and wheel/IMU yaw disagreement on the initial straight, clipping, stopping and median score. The circle and terminal braking parameters match between these profiles.
 
-For each pair, list the six captures in a CSV with a `log` column. Run `python src/scripts/floor_envelope.py compare --by-controller trials.csv` for the wheel PI trial, and `python src/scripts/floor_envelope.py compare trials.csv` for the route trials. Reports distinguish braking and exit-preview settings even on identical route tables. For wheel PI trials the report includes left/right RMS tracking error during launch and final braking. Regenerate the tables and sweep report with `uv run --isolated --locked --python 3.12 python src/scripts/design_stop_trial.py`.
+For each pair, list the six captures in a CSV with a `log` column. Run `python -m src.scripts.analysis.floor_envelope compare --by-controller trials.csv` for the wheel PI trial, and `python -m src.scripts.analysis.floor_envelope compare trials.csv` for the route trials. Reports distinguish braking and exit-preview settings even on identical route tables. For wheel PI trials the report includes left/right RMS tracking error during launch and final braking. Regenerate the tables and sweep report with `uv run --isolated --locked --python 3.12 python -m src.scripts.experiments.design_stop_trial`.
 
 ### Steering preview trial
 
-The v9 default runs the full Lecture 10 course at up to 1.00 m/s on the straights and 0.80 m/s on the circle. Both preview modes use the same route table and heading-weight-280 gains. Heading feedback includes a signed cross-track correction with 0.35 m lookahead, bounded to 0.25 rad. Only the yaw-rate reference looks ahead in time. The shared guidance simulation gives 9.61 s for both modes, with peak errors of 1.69 cm at 120 ms and 2.80 cm at 80 ms. Regenerate with `uv run --isolated --locked --python 3.12 python src/scripts/design_preview_route.py`.
+The v9 default runs the full Lecture 10 course at up to 1.00 m/s on the straights and 0.80 m/s on the circle. Both preview modes use the same route table and heading-weight-280 gains. Heading feedback includes a signed cross-track correction with 0.35 m lookahead, bounded to 0.25 rad. Only the yaw-rate reference looks ahead in time. The shared guidance simulation gives 9.61 s for both modes, with peak errors of 1.69 cm at 120 ms and 2.80 cm at 80 ms. Regenerate with `uv run --isolated --locked --python 3.12 python -m src.scripts.experiments.design_preview_route`.
 
-Alternate `cal route preview120` and `cal route preview80` for three runs each from the same mark. Check `previewMs` and the stationary bias in `cal status` before Start. Record signed forward and sideways axle offsets at rest. Put each log path into a CSV with a `log` column and run `python src/scripts/floor_envelope.py compare --by-controller trials.csv`. Use median onboard T + E, sampled peak deviation by phase, and the floor measurements to compare the two settings.
+Alternate `cal route preview120` and `cal route preview80` for three runs each from the same mark. Check `previewMs` and the stationary bias in `cal status` before Start. Record signed forward and sideways axle offsets at rest. Put each log path into a CSV with a `log` column and run `python -m src.scripts.analysis.floor_envelope compare --by-controller trials.csv`. Use median onboard T + E, sampled peak deviation by phase, and the floor measurements to compare the two settings.
 
 ### Full-course circle speed trial
 
 The v8 power-on trial uses the slide 3 marking and balanced moving junctions. On the constant-radius segment, the generator fits acceleration, cruise and braking between the two junction speeds with a 0.95 m/s target. It ranks ramp pairs by simulated T + peak E under caps of 0.50 m/s² acceleration and 0.80 m/s² braking. The selected ramps are 0.30 and 0.80 m/s². The 0.85 m/s straight cap and 1.50/1.25 m/s² straight acceleration/braking limits come from balanced. Regenerate from the repository root:
 
 ```sh
-uv run --isolated --locked --python 3.12 python src/scripts/optimize_course_trial.py --target 0.95 --outdir src/lqr_results/course_trial --header src/src/course_trial_table.h
+uv run --isolated --locked --python 3.12 python -m src.scripts.experiments.optimize_course_trial --target 0.95 --outdir src/lqr_results/course_trial --header src/src/course_trial_table.h
 ```
 
 | Simulated route | T (s) | Peak E (cm) | T + E | Peak circle speed (m/s) | Time at cruise reference (s) | Minimum junction speed (m/s) | Peak wheel request (V) | Wheel clipping |
@@ -191,7 +199,7 @@ Run once, inspect the marking and the log, and repeat twice if clean. Compare on
 
 ### Identify the firmware and selected experiment
 
-Send `cal status`. The November 25 floor capture used `firmware=floor-slip-v1`. The current image reports `firmware=floor-route-v10`, `routeShape=smooth-b3cfde3857`, `routeController=lqr-f3a3c797cf` and `previewMs=120 brakeMs=60 exitPreviewMs=120` across the status lines at power-on. Select the v8 profile with `cal route trial`. Select `cal route arc120` for the previous isolated arc. After a successful `cal envelope` command, look for `routeShape=envelope calMode=envelope calArmed=1` before the button press. A completed envelope log contains `% Floor envelope straight`, `arc` or `blend` and a 10 ms log interval. The one-shot selection expires after that maneuver.
+Send `cal status`. The November 25 floor capture used `firmware=floor-slip-v1`. The current image reports `firmware=floor-route-v11`, `routeShape=smooth-b3cfde3857`, `routeController=lqr-f3a3c797cf` and `previewMs=120 brakeMs=60 exitPreviewMs=120 circleTrimPct=2` across the status lines at power-on. Select the v8 profile with `cal route trial`. Select `cal route arc120` for the previous isolated arc. After a successful `cal envelope` command, look for `routeShape=envelope calMode=envelope calArmed=1` before the button press. A completed envelope log contains `% Floor envelope straight`, `arc` or `blend` and a 10 ms log interval. The one-shot selection expires after that maneuver.
 
 ### Find the operating speed on the 0.50 m radius left arc
 
@@ -221,11 +229,11 @@ Constant equal wheel spin, some lateral drift, and slip below threshold can esca
 Run from the repository root. For the locked Python environment, invoke each script with `uv run --isolated --locked --python 3.12 python` in place of `python`. Replace the example paths with the actual captures and traces. Append `#2`, etc. to a monitor filename to select a particular buffered run.
 
 ```sh
-python src/scripts/lqr_data.py src/logs/device-monitor-261125-114217.log --outdir /tmp/baseline
-python src/scripts/floor_envelope.py screen src/logs/device-monitor-261125-120237.log
-python src/scripts/floor_envelope.py trial session.log
-python src/scripts/floor_envelope.py fit trials.csv --out floor-limits.json
-python src/scripts/optimize_smooth_route.py --envelope floor-limits.json --exit parallel \
+python -m src.scripts.analysis.lqr_data src/logs/device-monitor-261125-114217.log --outdir /tmp/baseline
+python -m src.scripts.analysis.floor_envelope screen src/logs/device-monitor-261125-120237.log
+python -m src.scripts.analysis.floor_envelope trial session.log
+python -m src.scripts.analysis.floor_envelope fit trials.csv --out floor-limits.json
+python -m src.scripts.experiments.optimize_smooth_route --envelope floor-limits.json --exit parallel \
   --outdir /tmp/faster-route --header src/src/floor_route_table.h
 pio run -d src
 ```
@@ -234,7 +242,7 @@ For the camera-free fit, use a CSV with columns `log,outcome` and paths relative
 
 The optimizer uses 85% of the measured limits, searches multiple cruise speeds and corner shapes, then checks the exported float knots between stations. It writes both candidate tables to `floor_route_table.h`. Upload the rebuild. Use `cal route smooth` for the slower baseline route, `cal route score` for the lowest simulated T + E, and `cal route fast` for the lowest simulated T. Each candidate uses its own measured launch cap and the same LQR gains. The simulation uses the preliminary plant fitted near baseline speeds, so assign promotion using the physical comparison.
 
-Alternate the baseline and candidate runs at the same start mark. Run `python src/scripts/floor_envelope.py score route.log` to obtain onboard T, estimated E, estimated score and the slip screen. For repeat comparisons, supply a CSV with column `log` to `python src/scripts/floor_envelope.py compare routes.csv`. The output reports each run and the median and range per route version. Measured floor deviations can be supplied separately through the existing `lqr_data.py --floor-error-cm` option.
+Alternate the baseline and candidate runs at the same start mark. Run `python -m src.scripts.analysis.floor_envelope score route.log` to obtain onboard T, estimated E, estimated score and the slip screen. For repeat comparisons, supply a CSV with column `log` to `python -m src.scripts.analysis.floor_envelope compare routes.csv`. The output reports each run and the median and range per route version. Measured floor deviations can be supplied separately through the existing `lqr_data.py --floor-error-cm` option.
 
 ### Optional camera measurement
 

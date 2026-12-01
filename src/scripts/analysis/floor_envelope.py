@@ -10,7 +10,7 @@ import numpy as np
 from scipy.signal import savgol_filter
 from scipy.spatial import ConvexHull
 
-from lqr_data import wheel_travel, estimated_course_score, header_numbers, marking_error_cm, read_capture
+from .lqr_data import wheel_travel, estimated_course_score, header_numbers, marking_error_cm, read_capture
 
 
 def video_trace(path, end):
@@ -343,6 +343,10 @@ def compare(manifest, by_controller=False):
                 result["sampled_onboard_peak_cm_by_phase"] = {
                     str(phase): marking_error_cm(c, x[c.phase == phase], y[c.phase == phase])
                     for phase in (20,25,22,26,24,2) if np.any(c.phase == phase)}
+            trim = re.search(r"^% Local circle yaw trim \(%\) (\d+)", c.header, re.M)
+            if trim and int(trim[1]):
+                group += f"-circleTrim{trim[1]}"
+                result["circle_trim_pct"] = int(trim[1])
             timing = re.search(r"^% Brake anticipation and exit preview \(ms\) (\d+) (\d+)", c.header, re.M)
             if timing and (int(timing[1]) or int(timing[2]) != result.get("preview_ms", 0)):
                 group += f"-brake{timing[1]}-exit{timing[2]}"

@@ -24,7 +24,7 @@ Experiment 11 (`cd95a84`) is the baseline for the next trial. The robot drives 2
 Use PlatformIO **Upload and Monitor**, wait for the logging banner, then press the run button. Change one parameter or trajectory feature at a time, repeat the run twice, and compare the same phase in each capture. Keep a change when the target metric improves across repeats and the other phases still meet their targets. Commit that baseline before the next trial. To reproduce the tracking, control-effort, and estimator plots for an individual capture, run this from the repository root. [Logging workflow](src/README.md)
 
 ```sh
-.venv/bin/python src/scripts/plot_latest_performance.py src/logs/device-monitor-261118-133709.log
+.venv/bin/python -m src.scripts.analysis.plot_latest_performance src/logs/device-monitor-261118-133709.log
 ```
 
 | Experiment 11 measurement | 13:37:09 run | 13:38:19 run |

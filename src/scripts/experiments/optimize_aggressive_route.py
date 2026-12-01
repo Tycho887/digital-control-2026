@@ -8,9 +8,11 @@ import tempfile
 
 import numpy as np
 
-from design_route_lqr import build_simulator, header as gain_header
-from optimize_smooth_route import (ROOT, Limits, PathData, cpp_header, evaluate, exit_bearing,
-                                   make_path, path_version, plot_result, verify_profile)
+from ..trajectory.simulation import build_simulator, evaluate
+from ..trajectory.design_route_lqr import header as gain_header
+from ..trajectory.plot import plot_result
+from ..trajectory.route import (ROOT, Limits, PathData, cpp_header, exit_bearing,
+                                   make_path, path_version, verify_profile)
 
 
 # Assumed reference limits for simulation. Floor measurements use the separate

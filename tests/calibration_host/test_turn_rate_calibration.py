@@ -6,8 +6,8 @@ import tempfile
 
 import numpy as np
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"src/scripts"))
-from analyze_turn_rate_calibration import load_capture, analyze
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from src.scripts.analysis.analyze_turn_rate_calibration import load_capture, analyze
 
 
 def make_capture(scale=2.4, yaw_axis=0, body_stationary=False):

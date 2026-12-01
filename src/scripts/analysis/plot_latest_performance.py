@@ -14,8 +14,8 @@ header). The raw IMU (58–63), total angle / yaw PI (64–65), and wheel magnet
 diagnostics (66–71) are optional. Earlier format-4 logs still plot.
 
 Usage:
-    .venv/bin/python src/scripts/plot_latest_performance.py
-    .venv/bin/python src/scripts/plot_latest_performance.py path/to/log.log
+    .venv/bin/python -m src.scripts.analysis.plot_latest_performance
+    .venv/bin/python -m src.scripts.analysis.plot_latest_performance path/to/log.log
 """
 
 import argparse
@@ -499,7 +499,7 @@ def main():
                         help="output directory (default: log directory)")
     args = parser.parse_args()
 
-    log_dir = Path(__file__).resolve().parents[1] / "logs"
+    log_dir = Path(__file__).resolve().parents[2] / "logs"
     if args.log is None:
         path, data, meta = latest_log(log_dir)
     else:

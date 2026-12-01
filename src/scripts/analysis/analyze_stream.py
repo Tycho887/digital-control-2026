@@ -6,9 +6,9 @@ The firmware streams raw IMU, magnetometer, AS5X47 and encoder samples at
 `% 1 ...` header printed by `streamHeader()` in `basebot_6.ino`.
 
 Examples:
-    python3 src/scripts/analyze_stream.py
-    python3 src/scripts/analyze_stream.py src/logs/device-monitor-....log
-    python3 src/scripts/analyze_stream.py --outdir /tmp/stream-plots
+    python3 -m src.scripts.analysis.analyze_stream
+    python3 -m src.scripts.analysis.analyze_stream src/logs/device-monitor-....log
+    python3 -m src.scripts.analysis.analyze_stream --outdir /tmp/stream-plots
 """
 
 import argparse
@@ -278,7 +278,7 @@ def _finish_fig(fig, outdir, stem):
 
 
 def main():
-    default_logs = Path(__file__).resolve().parents[1] / "logs"
+    default_logs = Path(__file__).resolve().parents[2] / "logs"
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "log", nargs="?", type=Path,

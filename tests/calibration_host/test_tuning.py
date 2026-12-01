@@ -7,10 +7,10 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/scripts"))
-from analyze_tuning import rotation, capture, encoder_position, measurement_time
-from analyze_calibration import _step_metrics, analyze_noise
-from analyze_stream import analyze_stream
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from src.scripts.analysis.analyze_tuning import rotation, capture, encoder_position, measurement_time
+from src.scripts.analysis.analyze_calibration import _step_metrics, analyze_noise
+from src.scripts.analysis.analyze_stream import analyze_stream
 
 
 def main():

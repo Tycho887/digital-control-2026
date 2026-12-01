@@ -94,7 +94,7 @@ def main():
     parser.add_argument("log", nargs="?", type=Path)
     args = parser.parse_args()
     try:
-        path = args.log or latest_capture(Path(__file__).resolve().parents[1] / "logs")
+        path = args.log or latest_capture(Path(__file__).resolve().parents[2] / "logs")
         data, phases, text = load_capture(path)
         result = analyze(data, phases, text)
     except ValueError as exc:

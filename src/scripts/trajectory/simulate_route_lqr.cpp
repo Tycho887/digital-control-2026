@@ -30,7 +30,7 @@ static float limited(float previous, float ref, float gain, float lo, float hi)
 
 static void simulate(const Plant &p, bool useLqr, const float K[2][lqr::states], const float F[2][2],
                      float exitBearing = lecture10::exitHeading, const lecture10::SmoothPath *smooth = nullptr,
-                     std::ostream *trace = nullptr, unsigned previewMs = 0, unsigned brakeMs = 0, unsigned exitMs = 0)
+                     std::ostream *trace = nullptr, unsigned previewMs = 0, unsigned brakeMs = 0, unsigned exitMs = 0, bool trimCircle = false)
 {
   constexpr float dt = tuning::sampleTime;
   constexpr float halfBase = 0.07f, shaftScale = 9.6f / 0.0315f;
@@ -59,7 +59,7 @@ static void simulate(const Plant &p, bool useLqr, const float K[2][lqr::states],
     const auto previousPhase = route.phase;
     lecture10::Reference ref;
     if (previewMs)
-      ref = guidance.command(*smooth, route, t, distance, y[0], y[1], x, posY, previewMs, brakeMs, exitMs);
+      ref = guidance.command(*smooth, route, t, distance, y[0], y[1], x, posY, previewMs, brakeMs, exitMs, trimCircle);
     else if (smooth)
       ref = lecture10::smoothCommand(*smooth, route, t, distance, y[0], y[1]);
     else
@@ -177,7 +177,8 @@ int main(int argc, char **argv)
     const std::string mode = argv[9];
     unsigned previewMs = mode == "preview120" ? 120 : mode == "preview80" ? 80 : 0;
     unsigned brakeMs = 0, exitMs = 0;
-    if (mode == "tuned")
+    const bool trimCircle = mode == "circleTrim";
+    if (mode == "tuned" || trimCircle)
     {
       if (!(std::cin >> brakeMs >> exitMs)) return 2;
       previewMs = 120;
@@ -187,7 +188,7 @@ int main(int argc, char **argv)
     if ((smooth && count < 2) || (!smooth && std::string(argv[9]) != "pivot")) return 2;
     simulate(p, true, previewMs ? lqr::balanced280::feedback : K,
              previewMs ? lqr::balanced280::feedforward : F, bearing, smooth ? &path : nullptr,
-             argc == 11 ? &trace : nullptr, previewMs, brakeMs, exitMs);
+             argc == 11 ? &trace : nullptr, previewMs, brakeMs, exitMs, trimCircle);
     return 0;
   }
   std::cout << "{\"pid\":";

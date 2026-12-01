@@ -124,8 +124,41 @@ void checkPreview(unsigned ms)
   assert(state.phase == Complete);
 }
 
+void checkLocalCircleTrim()
+{
+  const auto &path = preview::optimizedPath;
+  // Sweep encoder progress through all five moving segments of the actual course.
+  State baseRun, trimRun;
+  PreviewGuidance base, trim;
+  unsigned full = 0, tapered = 0, outside = 0;
+  for (float s = 0; s < path.knots[path.count-1].distance; s += .005f)
+  {
+    auto a = base.command(path, baseRun, 8, s, .8f, 0, 0, 0, 120, 60, 120);
+    auto b = trim.command(path, trimRun, 8, s, .8f, 0, 0, 0, 120, 60, 120, true);
+    assert(a.velocity == b.velocity && a.heading == b.heading && baseRun.phase == trimRun.phase);
+    float degrees = std::abs(base.lastHeading * 180.f / exitHeading - 90.f);
+    if (baseRun.phase != Arc || degrees >= 45.f)
+    {
+      assert(a.yawRate == b.yawRate);
+      ++outside;
+    }
+    else if (degrees <= 15.f)
+    {
+      assert(std::abs(a.yawRate - 1.6f) < 1e-5f && std::abs(b.yawRate - 1.568f) < 1e-5f);
+      ++full;
+    }
+    else
+    {
+      assert(b.yawRate <= a.yawRate && b.yawRate >= .98f*a.yawRate-1e-6f);
+      ++tapered;
+    }
+  }
+  assert(outside && full && tapered);
+}
+
 int main()
 {
+  checkLocalCircleTrim();
   check(exitTrial::optimizedPath);
   check(accelTrial::optimizedPath);
   const auto &stopPath = preview::optimizedPath;

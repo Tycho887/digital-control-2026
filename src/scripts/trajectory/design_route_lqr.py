@@ -10,11 +10,13 @@ import tempfile
 import numpy as np
 from scipy import linalg, optimize, signal
 
-from lqr_data import estimated_course_score, read_capture
+from ..analysis.lqr_data import estimated_course_score, read_capture
 import matplotlib.pyplot as plt
 
+from .route import ROOT
+from .simulation import build_simulator
+
 DT = 0.01
-ROOT = Path(__file__).resolve().parents[2]
 MAX_DELAY = 8  # trial 0..80 ms in full controller periods
 COMMAND_SCALES = np.array([.30, .85])  # m/s, rad/s
 # At 100 Hz this makes a sinusoidal command change cost as much as effort
@@ -186,14 +188,6 @@ constexpr float feedforward[2][2] = {matrix(F)};
 """
 
 
-def build_simulator(tmp, coefficients):
-    (tmp / "lqr_gains.h").write_text(coefficients)
-    binary = tmp / "route"
-    subprocess.run(["c++", "-std=c++17", "-O2", "-I", str(tmp), "-I", str(ROOT/"src/src"),
-                    str(ROOT/"src/scripts/simulate_route_lqr.cpp"), "-o", str(binary)], check=True)
-    return binary
-
-
 def simulate(binary, plant, K, F):
     args = [*plant.tau, *plant.delay, *plant.dc.flat]
     output = subprocess.check_output([binary, *map(str, args)], text=True,
@@ -216,7 +210,7 @@ def check_capture(c):
 
 
 def main():
-    from optimize_smooth_route import evaluate, exit_bearing, make_path
+    from ..trajectory.route import evaluate, exit_bearing, make_path
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--train", type=Path, nargs="+", required=True)

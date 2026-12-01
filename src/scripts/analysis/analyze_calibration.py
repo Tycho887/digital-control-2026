@@ -7,8 +7,8 @@ in `printCalLog()` (src/src/basebot_6.ino). With no log argument the newest
 file in ../logs is used.
 
 Examples:
-    python3 src/scripts/analyze_calibration.py logs/device-monitor-....log
-    python3 src/scripts/analyze_calibration.py --outdir /tmp/cal-plots
+    python3 -m src.scripts.analysis.analyze_calibration logs/device-monitor-....log
+    python3 -m src.scripts.analysis.analyze_calibration --outdir /tmp/cal-plots
 """
 
 import argparse
@@ -949,7 +949,7 @@ def analyze_upside(t, data, outdir=None, show=False):
 
 
 def analyze_yaw(t, data, outdir=None, show=False):
-    from analyze_tuning import capture
+    from .analyze_tuning import capture
     config = {"radius": WHEEL_RADIUS, "gear": GEAR, "base": WHEEL_BASE,
               "ppr": 48, "limit": CONTROL_VOLTAGE_LIMIT}
     result = capture(data, "yaw", config)
@@ -988,7 +988,7 @@ def _finish_fig(fig, outdir, stem):
 
 
 def main():
-    default_logs = Path(__file__).resolve().parents[1] / "logs"
+    default_logs = Path(__file__).resolve().parents[2] / "logs"
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "log", nargs="?", type=Path,

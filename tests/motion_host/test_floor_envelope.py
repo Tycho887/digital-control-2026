@@ -9,10 +9,10 @@ import unittest
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT/"src/scripts"))
-from floor_envelope import compare, fit, inspect_trial, slip_screen, video_trace
-from lqr_data import read_capture
-from optimize_smooth_route import make_path, measured_limits
+sys.path.insert(0,str(ROOT))
+from src.scripts.analysis.floor_envelope import compare, fit, inspect_trial, slip_screen, video_trace
+from src.scripts.analysis.lqr_data import read_capture
+from src.scripts.trajectory.route import make_path, measured_limits
 
 
 class FloorTrial(unittest.TestCase):

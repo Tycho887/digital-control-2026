@@ -1,10 +1,44 @@
 # Firmware and serial logging
 
+## Three experiment commands
+
+Run these from the repository root. The Python optimizer uses the locked environment and a C++17 compiler. In MATLAB, run `addpath('src/scripts')` once per session. Kalman tuning also requires Control System Toolbox.
+
+| Task | Command | Output |
+| --- | --- | --- |
+| Simulate the current Lecture 10 route | `uv run --isolated --locked --python 3.12 python src/scripts/trajectory_optimize.py baseline` | Route ID, controller settings, simulated time and tracking errors |
+| Compute steady-state Kalman gains | `g = kf_tune()` | Gains in MATLAB and MAT, CSV and C++ files in `kalman_filter_tuning/`. Pass an options struct to override noise or `output_dir`. |
+| Inspect the newest compatible log | `report = log_plotting()` | Tracking, controller and course plots beside the log. Pass `logPath, outputDirectory` to select a capture and destination. |
+
+### Worked trajectory example
+
+```sh
+uv run --isolated --locked --python 3.12 python src/scripts/trajectory_optimize.py optimize --outdir /tmp/route-trial
+```
+
+The optimizer compares three exit blends while holding the v11 controller, entry blend and speed limits fixed. For each blend, it rounds the two corners of the tape marking and solves for squared speed along the path. It then simulates the resulting table with the fitted plant and embedded steering guidance. Among completed runs that keep moving through the turns without wheel-voltage clipping, it selects the lowest **T (seconds) + peak marking error (centimetres)**.
+
+With the supplied model the 10 cm exit blend wins. It takes 9.834 s with 1.727 cm peak error (score 11.561). The estimated endpoint error is 1.369 cm and is reported separately. Open `/tmp/route-trial/result.json` for all three candidates. The winner's firmware table is `/tmp/route-trial/preview_route_table.h`. Compare its route ID and controller ID with the log headers when evaluating a floor run.
+
+Start reading at [trajectory_optimize.py](scripts/trajectory_optimize.py) for the search, [course.py](scripts/trajectory/course.py) for the v11 settings and [route.py](scripts/trajectory/route.py) for geometry, speed constraints and table generation.
+
+### Commands from older lab notes
+
+| Former command or file | Current location or equivalent |
+| --- | --- |
+| `plot_latest_log.m` or `plot_robot_log(...)` | `log_plotting(...)`; the previous MATLAB workspace script is in `scripts/experiments/` |
+| `solve_dare(options)` | `kf_tune(options)` calls the same solver |
+| `optimize_smooth_route.py` and other earlier route trials | From the repository root use `python -m src.scripts.experiments.optimize_smooth_route` with the original arguments. Other trial drivers use the same module naming. |
+| `floor_envelope.py`, calibration tools and log analyzers | Use e.g. `python -m src.scripts.analysis.floor_envelope score <log>` |
+| `design_route_lqr.py` | `python -m src.scripts.trajectory.design_route_lqr` |
+
+## Firmware and capture
+
 Open this directory (`src` in the repository) as the PlatformIO project.
 Its source directory is `src/src`, including `basebot_6.ino`.
 
 Use PlatformIO's normal **Upload and Monitor** action. The project hook in
-`scripts/wait_for_monitor.py` waits up to 30 seconds for the Teensy's USB serial
+`platformio/wait_for_monitor.py` waits up to 30 seconds for the Teensy's USB serial
 port to reappear and remain present for one second after uploading. It only
 enumerates USB devices and never opens the serial port. This prevents
 PlatformIO's one-time wildcard lookup from missing the rebooting board and
@@ -17,11 +51,11 @@ the Teensy requires to recognize an attached serial reader. Wait for that
 startup output, then press the robot's run button once. A completed run is
 sent and saved automatically; no `log` command is required.
 
-After upload or power-on, Start runs the **full Lecture 10 course with a 0.80 m/s circle target, 120 ms steering preview and 60 ms terminal braking anticipation**.
-Check `firmware=floor-route-v10`, `routeShape=smooth-b3cfde3857`, `previewMs=120`, `brakeMs=60` and `stationary floor bias ready=1` with `cal status`.
+After upload or power-on, Start runs the **local circle yaw-trim trial on the full Lecture 10 course with a 0.80 m/s circle target, 120 ms steering preview and 60 ms terminal braking anticipation**.
+Check `firmware=floor-route-v11`, `routeShape=smooth-b3cfde3857`, `previewMs=120`, `brakeMs=60`, `circleTrimPct=2` and `stationary floor bias ready=1` with `cal status`.
 Start on the 1.00 m entry marking. The robot follows the 1.00 m diameter circle and stops on the 1.50 m parallel return.
-A second press during this trial or `cal stop` aborts it. Reselect it with `cal route stop`. Use `cal route preview120` for the v9 baseline, `cal route exit` for the exit-preview trial and `cal route accel` for the subsequent acceleration trial. Use `cal route preview80` for the comparison on the same path and `cal route trial` for the v8 course.
-[Simulation and floor comparison](LQR.md#stop-and-wheel-pi-trials)
+A second press during this trial or `cal stop` aborts it. Reselect it with `cal route trim`. Select `cal route stop` for the same course with zero trim. Use `cal route preview120` for the v9 baseline, `cal route exit` for the exit-preview trial and `cal route accel` for the subsequent acceleration trial. Use `cal route preview80` for the comparison on the same path and `cal route trial` for the v8 course.
+[Simulation and floor comparison](LQR.md#local-circle-yaw-trim)
 
 Select `cal route balanced` for the full scored Lecture 10 course
 with moving turns and the 100 Hz LQR. It holds 0.45 m/s for the first metre of the circle,
@@ -35,7 +69,7 @@ Select `cal route balanced280` for the heading-weight trial on the same course. 
 Use `cal lqrid` for the 18 s wheel-PI identification experiment.
 The start button uses a stationary floor bias check. Place the robot on the course and look for
 `stationary floor bias ready=1` in `cal status` before starting. The measured speed and
-traction trials use `cal envelope`. Confirm `firmware=floor-route-v10` in `cal status` and `calArmed=1` before starting the one-shot maneuver. The encoder/IMU screen runs without a camera. [Floor procedure](LQR.md#floor-experiment-and-faster-route-trials)
+traction trials use `cal envelope`. Confirm `firmware=floor-route-v11` in `cal status` and `calArmed=1` before starting the one-shot maneuver. The encoder/IMU screen runs without a camera. [Floor procedure](LQR.md#floor-experiment-and-faster-route-trials)
 The capture procedure, gain reproduction commands and score definitions are in
 [Lecture 10 LQR trials](LQR.md).
 
@@ -47,8 +81,11 @@ coast-down after each turn. The complete run lasts 40 seconds. Only the wheel
 PI controllers drive the motors; yaw/heading feedback and reference limiters
 are bypassed. [The sequence and interpretation are documented here](TUNING.md).
 
-Run `src/scripts/plot_latest_log.m` in MATLAB from the repository root. For
-a turn-rate calibration capture it plots gyro/wheel/fused yaw,
+For a normal capture, `log_plotting` saves the chassis references, commands and estimates, the wheel/controller performance, and the estimated XY track in the starting frame. On a versioned Lecture 10 route the XY plot overlays the tape marking and matching generated route table. The returned report includes the selected file, data, coordinates and output paths.
+
+Before Start, leave the robot still until `cal status` reports `stationary floor bias ready=1`. The firmware measures projected forward acceleration in one quiet half-second window and validates it in the next. Gyro offsets are separate. To measure fresh offsets, send `gyroc` with the robot stationary and wait for the 1,000-fresh-sample completion message and floor bias readiness.
+
+For a turn-rate calibration capture it plots gyro/wheel/fused yaw,
 three-axis gyro rates and integrated angles, and wheel tracking, and prints
 per-turn ratios and actual gyro sample rates. It saves a PNG beside the log.
 Repeat the same button sequence with the body secured upside down and wheels
@@ -148,7 +185,7 @@ stop on the outbound heading, a 4 s clockwise turn, a 2.5 s hold at
 same braking profile. During the post-turn hold, read the axle midpoint and
 chassis heading against floor marks. The complete run is logged at about 83 Hz
 (one row per twelve control ticks). Afterward,
-`src/scripts/plot_latest_performance.py` reports the estimated endpoint in the
+`src/scripts/analysis/plot_latest_performance.py` reports the estimated endpoint in the
 starting frame, the displacement during the final turn and hold, and the final
 heading relative to the start.
 
@@ -343,13 +380,13 @@ The zero variance columns are intentional: the stationary filter does not
 propagate `S`. Noise captures provide measurements for later gain retuning;
 there is no on-device `R` matrix to update automatically.
 
-Analyze the newest turn-rate capture with MATLAB's `plot_latest_log.m` or
-`python3 src/scripts/analyze_turn_rate_calibration.py`. Analyze older
+Analyze the newest turn-rate capture with MATLAB's `log_plotting()` or
+`python3 -m src.scripts.analysis.analyze_turn_rate_calibration`. Analyze older
 mag/noise/track/yaw/upside captures with:
 
 ```sh
-python3 src/scripts/analyze_calibration.py
-python3 src/scripts/analyze_calibration.py src/logs/device-monitor-YYMMDD-HHMMSS.log
+python3 -m src.scripts.analysis.analyze_calibration
+python3 -m src.scripts.analysis.analyze_calibration src/logs/device-monitor-YYMMDD-HHMMSS.log
 ```
 
 The script auto-detects the mode. `mag` reports the accelerometer gravity axis,
@@ -371,8 +408,8 @@ for the table only.
 A long `cal stream` capture is analyzed with:
 
 ```sh
-python3 src/scripts/analyze_stream.py
-python3 src/scripts/analyze_stream.py src/logs/device-monitor-YYMMDD-HHMMSS.log
+python3 -m src.scripts.analysis.analyze_stream
+python3 -m src.scripts.analysis.analyze_stream src/logs/device-monitor-YYMMDD-HHMMSS.log
 ```
 
 It reports the actual sample rate, per-axis noise, the mag attempt/DRDY/

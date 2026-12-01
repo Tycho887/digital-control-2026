@@ -3,13 +3,26 @@
 
 namespace lecture10
 {
+constexpr unsigned circleTrimPercent = 2;
+
+// A CCW circle has a +y tangent at its furthest +x point in the start frame.
+// Schedule by nominal tangent so odometry position bias cannot shift the window.
+inline float circleYawScale(float nominalHeading)
+{
+  constexpr float pi = 3.14159265f;
+  const float angle = fabsf(nominalHeading - pi/2);
+  const float t = fmaxf(0.f, fminf(1.f, (pi/4 - angle)/(pi/6)));
+  const float weight = t*t*(3.f - 2.f*t);
+  return 1.f - .01f*circleTrimPercent*weight;
+}
+
 struct PreviewGuidance
 {
   float referenceX = 0, referenceY = 0, lastDistance = 0, lastHeading = 0;
 
   Reference command(const SmoothPath &path, State &run, float elapsed, float distance,
                     float speed, float yaw, float x, float y, unsigned previewMs,
-                    unsigned brakeMs = 0, unsigned exitPreviewMs = 0)
+                    unsigned brakeMs = 0, unsigned exitPreviewMs = 0, bool trimCircle = false)
   {
     if (!isfinite(x) || !isfinite(y))
     {
@@ -44,6 +57,8 @@ struct PreviewGuidance
     const float ahead = horizon * .001f;
     ref.yawRate = smoothCommand(path, future, elapsed + ahead, distance + ref.velocity*ahead,
                                 speed, yaw).yawRate;
+    if (trimCircle && run.phase == Arc && future.phase == Arc)
+      ref.yawRate *= circleYawScale(lastHeading);
     return ref;
   }
 };

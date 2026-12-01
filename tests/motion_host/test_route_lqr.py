@@ -9,10 +9,10 @@ import unittest
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src/scripts"))
-from design_route_lqr import (Plant, band_gain, check_capture, delay_stress_radius, design,
+sys.path.insert(0, str(ROOT))
+from src.scripts.trajectory.design_route_lqr import (Plant, band_gain, check_capture, delay_stress_radius, design,
                               header, matrices, predict)
-from lqr_data import read_capture
+from src.scripts.analysis.lqr_data import read_capture
 
 # Feed one row per 1 ms tick. Reset between runs, just as start() does.
 DRIVER = r"""

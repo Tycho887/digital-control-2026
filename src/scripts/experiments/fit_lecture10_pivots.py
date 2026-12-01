@@ -1,12 +1,12 @@
 """Fit the entry pivot and validate the exit pivot in a full-route format-4 log.
 
-Example: python src/scripts/fit_lecture10_pivots.py path/to/log --candidate 0.85 0.65 1.40
+Example: python -m src.scripts.experiments.fit_lecture10_pivots path/to/log --candidate 0.85 0.65 1.40
 """
 import argparse
 from pathlib import Path
 
 import numpy as np
-from plot_latest_performance import C_HEAD_ERR, C_STATE, C_YAW_REF, load_log, plt
+from ..analysis.plot_latest_performance import C_HEAD_ERR, C_STATE, C_YAW_REF, load_log, plt
 
 
 def pivot_samples(data, phase):

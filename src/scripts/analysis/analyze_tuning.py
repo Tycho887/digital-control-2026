@@ -7,8 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
-from analyze_calibration import load_cal, _step_metrics
-from analyze_stream import load_stream
+from .analyze_calibration import load_cal, _step_metrics
+from .analyze_stream import load_stream
 
 
 def metadata(path):
