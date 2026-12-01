@@ -202,7 +202,7 @@ def verify_profile(path, max_yaw, yaw_accel):
     return peaks
 
 
-def evaluate(binary, model, path, mode, trace=None):
+def evaluate(binary, model, path, mode, trace=None, *, guidance=()):
     args = [*model["tau_s"], *model["delay_ticks"], *np.ravel(model["dc"]), mode]
     if trace is not None:
         args.append(trace)
@@ -210,6 +210,7 @@ def evaluate(binary, model, path, mode, trace=None):
     fields.extend([f"{path.bearing:.10g}", str(len(path.knots)),
                    *map(str,(path.limits.accel,path.limits.brake,path.limits.arc))])
     fields.extend(f"{v:.10g}" for v in np.r_[path.joins, path.knots.ravel()])
+    fields.extend(map(str, guidance))
     return json.loads(subprocess.check_output([binary, *map(str,args)], text=True, input=" ".join(fields)))
 
 

@@ -49,6 +49,9 @@ struct Profile
         clear > .30f + std::fmax(stop, stopping) + speed*speed/(2*accel);
   }
 };
+// Radius is positive for the left-hand arc. Clearance and stopping reserve are metres.
+constexpr Profile arc70{Shape::Arc, .70f, .50f, .80f, .50f, 2.50f, 3.00f, .50f};
+constexpr Profile arc120{Shape::Arc, 1.20f, .50f, .80f, .50f, 2.50f, 4.00f, 1.20f};
 constexpr float deadline = 18;
 struct Run
 {

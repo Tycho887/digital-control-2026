@@ -1,6 +1,10 @@
 #include "lecture10_score.h"
 #include "smooth_route_table.h"
 #include "aggressive_route_table.h"
+#include "course_trial_table.h"
+#include "preview_guidance.h"
+#include "preview_route_table.h"
+#include "stop_trial_table.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -90,11 +94,72 @@ void checkBalancedCircle()
   checkSpeed(end, 0.45f);
 }
 
+void checkPreview(unsigned ms)
+{
+  const auto &path = preview::optimizedPath;
+  State state;
+  PreviewGuidance guide;
+  // On the entry, displacement to the left steers right, bounded to 0.25 rad.
+  auto ref = guide.command(path, state, 2, .1f, 1, 0, .1f, .2f, ms);
+  assert(std::abs(ref.heading + .25f) < 1e-6f);
+  guide = {};
+  state = {};
+  ref = guide.command(path, state, 2, .1f, 1, 0, .1f, -.035f, ms);
+  assert(std::abs(ref.heading - std::atan(.1f)) < 1e-6f);
+  // Preview crosses the entry boundary before the current phase advances.
+  const float beforeTurn = path.boundaries[0] - .01f;
+  ref = guide.command(path, state, 3, beforeTurn, .3f, 0, beforeTurn, 0, ms);
+  assert(state.phase == Entry && ref.yawRate < 0);
+  const float exit = path.boundaries[3] + .1f;
+  guide.lastDistance = exit;
+  ref = guide.command(path, state, 6, exit, .5f, 0, guide.referenceX, guide.referenceY+.02f, ms);
+  // The plus-pi return wraps the corrected heading across minus-pi.
+  assert(ref.heading > exitHeading && std::remainder(ref.heading, 2*M_PI) < 0);
+  const float end = path.knots[path.count-1].distance;
+  ref = guide.command(path, state, 9, end-.002f, .1f, 0, 0, 0, ms);
+  assert(state.phase == Exit && ref.velocity > 0 && ref.yawRate == 0);
+  ref = guide.command(path, state, 9.1f, end, 0, 0, 0, 0, ms);
+  assert(state.phase == Hold && ref.velocity == 0 && ref.heading == path.exitBearing);
+  guide.command(path, state, 10, end, 0, 0, 0, 0, ms);
+  assert(state.phase == Complete);
+}
+
 int main()
 {
+  check(exitTrial::optimizedPath);
+  check(accelTrial::optimizedPath);
+  const auto &stopPath = preview::optimizedPath;
+  const float end = stopPath.knots[stopPath.count-1].distance;
+  PreviewGuidance guide;
+  State run;
+  auto fast = guide.command(stopPath, run, 9, end-.01f, .2f, 0, 0, 0, 120, stopTrialMs, 120);
+  assert(fast.velocity == 0 && run.phase == Exit);
+  auto slow = guide.command(stopPath, run, 9.01f, end-.01f, 0, 0, 0, 0, 120, stopTrialMs, 120);
+  assert(slow.velocity > 0 && run.phase == Exit);
+  guide.command(stopPath, run, 9.02f, end, 0, 0, 0, 0, 120, stopTrialMs, 120);
+  assert(run.phase == Hold);
+  check(preview::optimizedPath);
+  checkPreview(80);
+  checkPreview(120);
   check(optimizedPath);
   check(balanced::optimizedPath);
   checkBalancedCircle();
+  const auto &trial = courseTrial::optimizedPath;
+  check(trial);
+  assert(std::abs(trial.arcCruise - .95f) < 1e-6f);
+  assert(std::abs(trial.exitBearing - exitHeading) < 1e-6f);
+  float cruiseLength = 0;
+  for (unsigned i = 1; i < trial.count; ++i)
+  {
+    const auto &a = trial.knots[i-1], &b = trial.knots[i];
+    if (a.distance < trial.boundaries[1] || b.distance > trial.boundaries[2]) continue;
+    assert(std::abs(a.curvature - 1/radius) < 1e-5f && std::abs(b.curvature - 1/radius) < 1e-5f);
+    float accel = (b.speedSquared-a.speedSquared)/(2*(b.distance-a.distance));
+    assert(accel <= .5001f && accel >= -.8001f);
+    if (std::abs(a.speedSquared - .95f*.95f) < 1e-6f && a.speedSquared == b.speedSquared)
+      cruiseLength += b.distance-a.distance;
+  }
+  assert(cruiseLength > .5f * trial.arcCruise);
   check(sprint::optimizedPath);
-  std::puts("PASS baseline, balanced and sprint geometry, progress, moving turns, stopping and deadline");
+  std::puts("PASS baseline, balanced, full-course trial and sprint geometry, progress, moving turns, stopping and deadline");
 }

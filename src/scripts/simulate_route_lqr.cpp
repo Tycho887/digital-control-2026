@@ -3,7 +3,8 @@
 // its commanded input. Fused body rates approximate wheel feedback in this model.
 #include "lqr_control.h"
 #include "lecture10_score.h"
-#include "smooth_trajectory.h"
+#include "preview_guidance.h"
+#include "balanced280_gains.h"
 #include <fstream>
 #include <string>
 #include "tuning.h"
@@ -29,7 +30,7 @@ static float limited(float previous, float ref, float gain, float lo, float hi)
 
 static void simulate(const Plant &p, bool useLqr, const float K[2][lqr::states], const float F[2][2],
                      float exitBearing = lecture10::exitHeading, const lecture10::SmoothPath *smooth = nullptr,
-                     std::ostream *trace = nullptr)
+                     std::ostream *trace = nullptr, unsigned previewMs = 0, unsigned brakeMs = 0, unsigned exitMs = 0)
 {
   constexpr float dt = tuning::sampleTime;
   constexpr float halfBase = 0.07f, shaftScale = 9.6f / 0.0315f;
@@ -40,6 +41,7 @@ static void simulate(const Plant &p, bool useLqr, const float K[2][lqr::states],
                             {tuning::rightWheelCoeffs, tuning::wheelVoltageLimit}};
   std::vector<Rates> history(1 + std::max(p.delayMs[0], p.delayMs[1]));
   lecture10::State route;
+  lecture10::PreviewGuidance guidance;
   Rates y{}, u{};
   double distance = 0, angle = 0, x = 0, posY = 0, peakError = 0;
   float vLimited = 0, yawLimited = 0;
@@ -48,16 +50,33 @@ static void simulate(const Plant &p, bool useLqr, const float K[2][lqr::states],
   unsigned clipped = 0, pivotTicks = 0;
   double minCornerSpeed = 100;
   float peakWheelVoltage = 0;
+  double exitTurnPeak = 0, holdEntryV = 0;
+  unsigned arcTargetTicks = 0;
+  double peakArcSpeed = 0;
   for (unsigned k = 0; ; ++k)
   {
     const float t = k * dt;
-    auto ref = smooth ? lecture10::smoothCommand(*smooth, route, t, distance, y[0], y[1]) :
-        lecture10::lecture10TrajectoryCommand(route, t, distance, angle, y[1], lecture10::rampedFullRoute, exitBearing);
+    const auto previousPhase = route.phase;
+    lecture10::Reference ref;
+    if (previewMs)
+      ref = guidance.command(*smooth, route, t, distance, y[0], y[1], x, posY, previewMs, brakeMs, exitMs);
+    else if (smooth)
+      ref = lecture10::smoothCommand(*smooth, route, t, distance, y[0], y[1]);
+    else
+      ref = lecture10::lecture10TrajectoryCommand(route, t, distance, angle, y[1], lecture10::rampedFullRoute, exitBearing);
     if (route.phase == lecture10::EntryBlend || route.phase == lecture10::ExitBlend)
       minCornerSpeed = std::min(minCornerSpeed, y[0]);
+    if (smooth && route.phase == lecture10::Arc)
+    {
+      peakArcSpeed = std::max(peakArcSpeed, y[0]);
+      if (std::abs(ref.velocity - smooth->arcCruise) < 1e-5f) ++arcTargetTicks;
+    }
     if (trace && k % 10 == 0)
       *trace << t << ' ' << x << ' ' << posY << ' ' << y[0] << ' ' << y[1] << ' ' << route.phase << '\n';
     peakError = std::max<double>(peakError, lecture10::markingError(x, posY, exitCos, exitSin));
+    if (route.phase == lecture10::Hold && previousPhase != lecture10::Hold) holdEntryV = y[0];
+    if (route.phase == lecture10::ExitBlend)
+      exitTurnPeak = std::max<double>(exitTurnPeak, lecture10::markingError(x, posY, exitCos, exitSin));
     if (route.phase <= lecture10::Complete)
     {
       bool done = route.phase == lecture10::Complete;
@@ -65,8 +84,12 @@ static void simulate(const Plant &p, bool useLqr, const float K[2][lqr::states],
                 << ",\"E_cm\":" << peakError*100 << ",\"score\":";
       if (done) std::cout << t + peakError*100;
       else std::cout << "null";
+      std::cout << ",\"finish_along_cm\":" << 100*((x-lecture10::entryDistance)*exitCos+(posY-lecture10::gap)*exitSin-lecture10::exitDistance)
+                << ",\"hold_entry_mps\":" << holdEntryV << ",\"exit_turn_peak_cm\":" << 100*exitTurnPeak;
       std::cout << ",\"pivot_time_s\":" << pivotTicks*dt
                 << ",\"min_blend_speed_mps\":" << (smooth ? minCornerSpeed : 0)
+                << ",\"arc_target_ref_s\":" << arcTargetTicks*dt
+                << ",\"peak_arc_speed_mps\":" << peakArcSpeed
                 << ",\"endpoint_error_cm\":" << 100*hypot(x-lecture10::entryDistance-lecture10::exitDistance*exitCos,
                                                        posY-lecture10::gap-lecture10::exitDistance*exitSin);
       std::cout << ",\"pivot_overshoot_deg\":" << pivotOvershoot*180/M_PI
@@ -151,9 +174,20 @@ int main(int argc, char **argv)
       if (!(std::cin >> pt.distance >> pt.heading >> pt.curvature >> pt.speedSquared)) return 2;
     std::ofstream trace;
     if (argc == 11) { trace.open(argv[10]); if (!trace) return 2; }
-    bool smooth = std::string(argv[9]) == "smooth";
+    const std::string mode = argv[9];
+    unsigned previewMs = mode == "preview120" ? 120 : mode == "preview80" ? 80 : 0;
+    unsigned brakeMs = 0, exitMs = 0;
+    if (mode == "tuned")
+    {
+      if (!(std::cin >> brakeMs >> exitMs)) return 2;
+      previewMs = 120;
+    }
+    bool smooth = mode == "smooth" || previewMs;
+
     if ((smooth && count < 2) || (!smooth && std::string(argv[9]) != "pivot")) return 2;
-    simulate(p, true, K, F, bearing, smooth ? &path : nullptr, argc == 11 ? &trace : nullptr);
+    simulate(p, true, previewMs ? lqr::balanced280::feedback : K,
+             previewMs ? lqr::balanced280::feedforward : F, bearing, smooth ? &path : nullptr,
+             argc == 11 ? &trace : nullptr, previewMs, brakeMs, exitMs);
     return 0;
   }
   std::cout << "{\"pid\":";

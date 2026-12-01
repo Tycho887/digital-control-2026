@@ -1,0 +1,40 @@
+{
+  "source": "closed-loop simulation",
+  "circle_target_mps": 0.95,
+  "circle_accel_mps2": 0.3,
+  "circle_brake_mps2": 0.8,
+  "path_version": "smooth-4654051500",
+  "baseline_version": "smooth-1ae7fee7a5",
+  "balanced": {
+    "completed": true,
+    "T_s": 10.698,
+    "E_cm": 4.91795,
+    "score": 15.6159,
+    "pivot_time_s": 0,
+    "min_blend_speed_mps": 0.165241,
+    "arc_target_ref_s": 2.128,
+    "peak_arc_speed_mps": 0.550617,
+    "endpoint_error_cm": 2.50814,
+    "pivot_overshoot_deg": 0,
+    "v_rmse": 0.043714,
+    "yaw_rmse": 0.449985,
+    "peak_wheel_request_V": 7.66102,
+    "wheel_clip_pct": 0
+  },
+  "candidate": {
+    "completed": true,
+    "T_s": 9.06,
+    "E_cm": 8.71143,
+    "score": 17.7714,
+    "pivot_time_s": 0,
+    "min_blend_speed_mps": 0.165243,
+    "arc_target_ref_s": 0.815,
+    "peak_arc_speed_mps": 0.950382,
+    "endpoint_error_cm": 3.70552,
+    "pivot_overshoot_deg": 0,
+    "v_rmse": 0.049782,
+    "yaw_rmse": 0.479442,
+    "peak_wheel_request_V": 7.66102,
+    "wheel_clip_pct": 0
+  }
+}

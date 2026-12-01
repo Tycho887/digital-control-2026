@@ -28,7 +28,7 @@ For a full-route run, add `--floor-error-cm 3.2` to a single-log analyzer invoca
 
 ## Moving-turn trajectory
 
-After uploading or power-cycling, press start to run the balanced course. To verify the selection before driving, send `cal status` and look for `routeController=lqr-fbbf7fd75a routeShape=smooth-1ae7fee7a5`. In the completed log, phase 25 is the moving entry turn and phase 26 is the moving exit turn. Select `cal route smooth` for the slower moving-turn baseline described below, or `cal route pivot` for its matched pivot comparison. The original pivot-course runs are available with `cal controller pid` and `cal controller lqr`.
+Select `cal route balanced` while idle to run the balanced course. To verify the selection before driving, send `cal status` and look for `routeController=lqr-fbbf7fd75a routeShape=smooth-1ae7fee7a5`. In the completed log, phase 25 is the moving entry turn and phase 26 is the moving exit turn. Select `cal route smooth` for the slower moving-turn baseline described below, or `cal route pivot` for its matched pivot comparison. The original pivot-course runs are available with `cal controller pid` and `cal controller lqr`.
 
 The supplied table commands a **parallel return at 180° from entry**. With a 0.50 m circle radius and a 0.30 m gap this takes a 72.54° clockwise turn from the exit tangent. For a floor marking with a 90° clockwise turn from the tangent, pass `--exit right-angle` to both design scripts and rebuild. That marking places the final straight at 162.54°. The smooth trial and its matched pivot trial score against the selected marking.
 
@@ -75,17 +75,17 @@ uv run --isolated --locked --python 3.12 python -B src/scripts/optimize_aggressi
 pio run -d src
 ```
 
-1. Upload the build and check `cal status` for `firmware=floor-route-v5`. Use the floor envelope trials below to work up to the proposed speeds and check braking distance and turning grip on the course surface.
-2. Balanced is selected at boot. After another trial, reselect it while idle with `cal route balanced`. Check `routeShape=smooth-1ae7fee7a5`, `routeController=lqr-fbbf7fd75a` and `stationary floor bias ready=1`, then press start. A second press or `cal stop` ends the run.
+1. Upload the build and check `cal status` for `firmware=floor-route-v10`. Use the floor envelope trials below to work up to the proposed speeds and check braking distance and turning grip on the course surface.
+2. Select the balanced course while idle with `cal route balanced`. Check `routeShape=smooth-1ae7fee7a5`, `routeController=lqr-fbbf7fd75a` and `stationary floor bias ready=1`, then press start. A second press or `cal stop` ends the run.
 3. Compare the finished run with `cal route smooth` from the same start mark. Score the onboard estimate and review encoder/IMU disagreements with `python src/scripts/floor_envelope.py score <log>`. For a 10 s trial, select `cal route sprint` and check `routeShape=smooth-83f4fb5247`.
 
 ### Balanced heading-weight trial
 
-Firmware `floor-route-v5` offers two controllers on route `smooth-1ae7fee7a5`. Select one while idle, then check `cal status` before pressing Start.
+Firmware `floor-route-v8` offers two controllers on route `smooth-1ae7fee7a5`. Select one while idle, then check `cal status` before pressing Start.
 
 | Selection | Heading weight | Controller ID | Simulated time (s) | Peak E (cm) | T + E |
 | --- | ---: | --- | ---: | ---: | ---: |
-| `cal route balanced` (power-on default) | 200 | `lqr-fbbf7fd75a` | 10.698 | 4.918 | 15.616 |
+| `cal route balanced` | 200 | `lqr-fbbf7fd75a` | 10.698 | 4.918 | 15.616 |
 | `cal route balanced280` | 280 | `lqr-f3a3c797cf` | 10.698 | 4.448 | 15.146 |
 
 Both use the 100 Hz LQR, speed and yaw weights of 100 and 12, command-change penalty of 64, and 9 V wheel limits. The trial's simulated peak wheel request is 7.89 V. The normalized gain over 10–50 Hz is 0.928 and the worst closed-loop pole magnitude over 0–40 ms of extra delay is 0.961.
@@ -150,9 +150,55 @@ The pre-experiment firmware is checkpoint `a7db06d`. Its 11:42:17 capture ran th
 
 The baseline smooth path is 5.263 m long. With the 0.20 s initial rest and 0.60 s stop capture, a 10 s route requires 0.572 m/s average while moving. A kinematic calculation on that path gives 9.31 s at 0.85 m/s straight, 0.65 m/s arc, 1.5 m/s² acceleration and braking, 2 rad/s yaw and 8 rad/s² yaw acceleration. These values illustrate the timing target. Use the floor measurements below to set the robot's operating limits.
 
+### Stop and wheel PI trials
+
+All four profiles follow the same Lecture 10 marking. Select one while idle. The power-on selection is `cal route stop`. The wheel PI defaults are left Kp/Ki 0.050/0.100 and right 0.040/0.100.
+
+| Selection | Terminal anticipation | Exit preview | Straight acceleration | Simulated T / peak E / score |
+|---|---:|---:|---:|---|
+| `cal route preview120` | 0 ms | 120 ms | 1.50 m/s² | 9.610 s / 1.69 cm / 11.30 |
+| `cal route stop` | 60 ms | 120 ms | 1.50 m/s² | 9.834 s / 1.69 cm / 11.52 |
+| `cal route exit` | 60 ms | 140 ms | 1.50 m/s² | 9.834 s / 1.69 cm / 11.52 |
+| `cal route accel` | 60 ms | 140 ms | 1.75 m/s² | 9.757 s / 1.69 cm / 11.44 |
+
+1. **Wheel PI comparison.** On v9 or v10 select `cal route preview120`. While idle alternate `cal gains right 0.040 0.100` and `cal gains right 0.044 0.100`, three runs each from the same start. The second command sets CCDE b0/b1 to 0.04405/−0.04395. Reset restores defaults. Use the higher Kp only if median score and right-wheel ramp tracking improve without recurring exit oscillations or clipping. If adopted, repeat the existing `cal lqrid` identification/validation procedure with that PI before relying on the baseline plant predictions.
+2. **Braking.** Hold the chosen gains fixed and alternate `preview120` and `stop` for three runs each. Measure the signed distance from the axle midpoint to the finish with a ruler after every run. Compare median absolute longitudinal offset (target below 1 cm), speed entering hold, phase 26 peak deviation and full score. The signed simulated stop offset changed from +0.21 to −0.85 cm. On v9 the floor-estimated offset was +4.36 cm. The terminal speed cap reserves measured speed × anticipation time from remaining encoder travel. The normal finish and settle gates still apply.
+3. **Exit.** Compare `stop` against `exit`. The 12-candidate simulation selected a 0.10 m exit trim and 140 ms exit preview. The predicted score difference is only 0.003. Use repeatable floor results to choose between them.
+4. **Acceleration.** After repeatable improvement on `exit`, compare `exit` against `accel`. Check acceleration and wheel/IMU yaw disagreement on the initial straight, clipping, stopping and median score. The circle and terminal braking parameters match between these profiles.
+
+For each pair, list the six captures in a CSV with a `log` column. Run `python src/scripts/floor_envelope.py compare --by-controller trials.csv` for the wheel PI trial, and `python src/scripts/floor_envelope.py compare trials.csv` for the route trials. Reports distinguish braking and exit-preview settings even on identical route tables. For wheel PI trials the report includes left/right RMS tracking error during launch and final braking. Regenerate the tables and sweep report with `uv run --isolated --locked --python 3.12 python src/scripts/design_stop_trial.py`.
+
+### Steering preview trial
+
+The v9 default runs the full Lecture 10 course at up to 1.00 m/s on the straights and 0.80 m/s on the circle. Both preview modes use the same route table and heading-weight-280 gains. Heading feedback includes a signed cross-track correction with 0.35 m lookahead, bounded to 0.25 rad. Only the yaw-rate reference looks ahead in time. The shared guidance simulation gives 9.61 s for both modes, with peak errors of 1.69 cm at 120 ms and 2.80 cm at 80 ms. Regenerate with `uv run --isolated --locked --python 3.12 python src/scripts/design_preview_route.py`.
+
+Alternate `cal route preview120` and `cal route preview80` for three runs each from the same mark. Check `previewMs` and the stationary bias in `cal status` before Start. Record signed forward and sideways axle offsets at rest. Put each log path into a CSV with a `log` column and run `python src/scripts/floor_envelope.py compare --by-controller trials.csv`. Use median onboard T + E, sampled peak deviation by phase, and the floor measurements to compare the two settings.
+
+### Full-course circle speed trial
+
+The v8 power-on trial uses the slide 3 marking and balanced moving junctions. On the constant-radius segment, the generator fits acceleration, cruise and braking between the two junction speeds with a 0.95 m/s target. It ranks ramp pairs by simulated T + peak E under caps of 0.50 m/s² acceleration and 0.80 m/s² braking. The selected ramps are 0.30 and 0.80 m/s². The 0.85 m/s straight cap and 1.50/1.25 m/s² straight acceleration/braking limits come from balanced. Regenerate from the repository root:
+
+```sh
+uv run --isolated --locked --python 3.12 python src/scripts/optimize_course_trial.py --target 0.95 --outdir src/lqr_results/course_trial --header src/src/course_trial_table.h
+```
+
+| Simulated route | T (s) | Peak E (cm) | T + E | Peak circle speed (m/s) | Time at cruise reference (s) | Minimum junction speed (m/s) | Peak wheel request (V) | Wheel clipping |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Balanced | 10.698 | 4.92 | 15.62 | 0.551 | 2.128 | 0.165 | 7.66 | 0% |
+| Circle trial | 9.060 | 8.71 | 17.77 | 0.950 | 0.815 | 0.165 | 7.66 | 0% |
+
+Run once, inspect the marking and the log, and repeat twice if clean. Compare onboard scores with the balanced floor runs (14.371 and 15.356), and record whether the robot visibly drifts and stops on the marking. Review the speed and gyro tracking and wheel/IMU disagreement separately for phases 25 (entry junction), 22 (circle), and 26 (exit junction). In phase 22, check that the 0.95 m/s and 1.90 rad/s plateau is reached. A suspect run confined to a junction calls for adjusting that transition. For circle slip or persistent tracking loss, regenerate with a 0.825 m/s target. After three clean passes reaching target and improving median score, try 1.075 m/s. A run that misses its target leaves the speed bound open.
+
 ### Identify the firmware and selected experiment
 
-Send `cal status`. The November 25 floor capture used `firmware=floor-slip-v1`. The current image reports `firmware=floor-route-v5` and boots with the balanced parallel-return course `routeShape=smooth-1ae7fee7a5`. After a successful `cal envelope` command, look for `routeShape=envelope calMode=envelope calArmed=1` before the button press. A completed envelope log contains `% Floor envelope straight`, `arc` or `blend` and a 10 ms log interval. The one-shot selection expires after that maneuver.
+Send `cal status`. The November 25 floor capture used `firmware=floor-slip-v1`. The current image reports `firmware=floor-route-v10`, `routeShape=smooth-b3cfde3857`, `routeController=lqr-f3a3c797cf` and `previewMs=120 brakeMs=60 exitPreviewMs=120` across the status lines at power-on. Select the v8 profile with `cal route trial`. Select `cal route arc120` for the previous isolated arc. After a successful `cal envelope` command, look for `routeShape=envelope calMode=envelope calArmed=1` before the button press. A completed envelope log contains `% Floor envelope straight`, `arc` or `blend` and a 10 ms log interval. The one-shot selection expires after that maneuver.
+
+### Find the operating speed on the 0.50 m radius left arc
+
+- Measure 4.00 m of clear travel along the curved path and check room for the whole robot. Select `cal route arc120` and run it once. Review the final 0.50 s of cruise for median speed and yaw rate within 10% of 1.20 m/s and 2.40 rad/s. A clean pass completes normally, stops within 1.20 m of the brake command, shows no sustained encoder/IMU disagreement, and has no visible outward drift or wheel lift.
+- Repeat a clean pass twice. Three clean runs establish a new lower bound. Review stopping room and logs before choosing a higher speed.
+- The 0.70 m/s baseline is available with `cal route arc70`. If 1.20 m/s loses grip or tracking, test the midpoint with `cal envelope arc 0.95 0.50 0.80 0.50 2.50 4.00 1.20`. Re-arm each one-shot before Start. Bisect the latest passing and failing speeds down to a gap of 0.05 m/s, applying the same relative tracking criteria at each speed. Repeat inconclusive captures. A clearance stop calls for checking the available space before drawing a traction conclusion.
+- Use the fastest repeatably clean speed as a candidate for a scored full-course run.
 
 The November 25 12:02:37 capture contains the floor bias and smooth-launch headers from the preceding experiment firmware. It ran the baseline route at a 19 ms log interval. T was 21.615 s, onboard E was 3.55 cm, encoder travel was 5.270 m and fused travel was 5.303 m. Replaying the buffered encoder and IMU samples in 100 ms windows gives peak disagreements of 0.535 m/s² longitudinally and 0.171 rad/s in yaw. The proposed thresholds registered zero sustained events on this run.
 

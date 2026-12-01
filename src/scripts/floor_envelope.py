@@ -333,6 +333,37 @@ def compare(manifest, by_controller=False):
                     raise ValueError(f"{c.label}: expected a versioned LQR controller")
                 group = controller[1]
                 result.update(route=route, **controller_metrics(c))
+            preview = re.search(r"^% Steering preview \(ms\) (\d+)", c.header, re.M)
+            if preview and int(preview[1]):
+                group += f"-preview{preview[1]}"
+                result["preview_ms"] = int(preview[1])
+                angle = c.rows[0,34] - c.rows[0,63]
+                x, y = c.rows[:,10:12].T
+                x, y = np.cos(angle)*x + np.sin(angle)*y, np.cos(angle)*y - np.sin(angle)*x
+                result["sampled_onboard_peak_cm_by_phase"] = {
+                    str(phase): marking_error_cm(c, x[c.phase == phase], y[c.phase == phase])
+                    for phase in (20,25,22,26,24,2) if np.any(c.phase == phase)}
+            timing = re.search(r"^% Brake anticipation and exit preview \(ms\) (\d+) (\d+)", c.header, re.M)
+            if timing and (int(timing[1]) or int(timing[2]) != result.get("preview_ms", 0)):
+                group += f"-brake{timing[1]}-exit{timing[2]}"
+            if by_controller:
+                # Format-4 run headers snapshot both active CCDEs, including RAM gain trials.
+                for side in ("L", "R"):
+                    coeffs = re.search(rf"^% Wheel PI {side} .*?,limit ([^\r\n]+)", c.header, re.M)
+                    if coeffs:
+                        b0, b1, *_ = map(float, coeffs[1].split())
+                        group += f"-{side}{b0:.5f},{b1:.5f}"
+                scale = re.search(r"gear ([\d.]+), wheel radius ([\d.]+)", c.header)
+                if scale:
+                    ratio = float(scale[2])/float(scale[1])
+                    errors = ratio*(c.rows[:,29:31] - c.rows[:,41:43])
+                    for name, mask in (("launch", (c.phase == 20) & (np.gradient(c.rows[:,2], c.t) > .1)),
+                                       ("brake", (c.phase == 24) & (np.gradient(c.rows[:,2], c.t) < -.1))):
+                        if mask.any():
+                            result[name+"_wheel_rms_mps_LR"] = np.sqrt(np.mean(errors[mask]**2, axis=0)).tolist()
+                hold = np.flatnonzero(c.phase == 2)
+                if len(hold):
+                    result["hold_entry_mps"] = c.y[hold[0],0]
             runs.setdefault(group,[]).append(result)
     if len(runs)<2 or min(map(len,runs.values())) < 3:
         kind = "controller" if by_controller else "route"

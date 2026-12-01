@@ -48,6 +48,10 @@ void printStatus();
 #include "lecture10_score.h"
 #include "smooth_route_table.h"
 #include "aggressive_route_table.h"
+#include "course_trial_table.h"
+#include "preview_route_table.h"
+#include "stop_trial_table.h"
+#include "preview_guidance.h"
 #if __has_include("floor_route_table.h")
 #include "floor_route_table.h"
 #define HAVE_FLOOR_ROUTES 1
@@ -130,9 +134,10 @@ constexpr bool useLecture10Trajectory = true; // false selects the two-straight 
 constexpr auto lecture10Profile = lecture10::rampedFullRoute; // fullRoute replays cycle 2, arcTrial cycle 1
 lecture10::State lecture10Run;
 lqr::Controller routeLqr;
-enum class RouteTrial { OriginalPid, OriginalLqr, MatchedPivot, Smooth, Balanced, Balanced280, Sprint, Score, Fastest, Envelope };
+lecture10::PreviewGuidance previewGuidance;
+enum class RouteTrial { OriginalPid, OriginalLqr, MatchedPivot, Smooth, Balanced, Balanced280, Sprint, Score, Fastest, Envelope, Arc70, Arc120, CourseTrial, Preview80, Preview120, StopTrial, ExitTrial, AccelTrial };
 constexpr bool smoothRouteAvailable = useLecture10Trajectory && lecture10Profile.driveExit && useKfFeedback;
-constexpr RouteTrial bootTrial = smoothRouteAvailable ? RouteTrial::Balanced : RouteTrial::OriginalPid;
+constexpr RouteTrial bootTrial = smoothRouteAvailable ? RouteTrial::StopTrial : RouteTrial::OriginalPid;
 RouteTrial selectedTrial = bootTrial, runTrial = bootTrial;
 float runExitBearing = lecture10::exitHeading, runExitCos = -1, runExitSin = 0;
 
@@ -145,14 +150,43 @@ struct RouteGains
 static_assert(lqr::balanced280::periodUs == lqr::periodUs);
 constexpr RouteGains standardGains{lqr::version, lqr::feedback, lqr::feedforward};
 constexpr RouteGains heading280Gains{lqr::balanced280::version, lqr::balanced280::feedback, lqr::balanced280::feedforward};
+// Arduino inserts generated function prototypes before the first function definition.
+struct WheelSpeeds;
+enum CalMode : uint8_t;
+
+unsigned brakeAnticipationMs(RouteTrial trial)
+{
+  if (trial == RouteTrial::StopTrial || trial == RouteTrial::ExitTrial || trial == RouteTrial::AccelTrial)
+    return lecture10::stopTrialMs;
+  return 0;
+}
+
+unsigned exitPreviewMs(RouteTrial trial)
+{
+  if (trial == RouteTrial::ExitTrial || trial == RouteTrial::AccelTrial) return lecture10::exitTrialMs;
+  if (trial == RouteTrial::Preview80) return 80;
+  return 120;
+}
+
+unsigned trialPreviewMs(RouteTrial trial)
+{
+  if (trial == RouteTrial::Preview120 || brakeAnticipationMs(trial)) return 120;
+  if (trial == RouteTrial::Preview80) return 80;
+  return 0;
+}
+
 const RouteGains &trialGains(RouteTrial trial)
 {
-  return trial == RouteTrial::Balanced280 ? heading280Gains : standardGains;
+  return (trial == RouteTrial::Balanced280 || trialPreviewMs(trial)) ? heading280Gains : standardGains;
 }
 
 const lecture10::SmoothPath *trialPath(RouteTrial trial)
 {
   if (trial == RouteTrial::Balanced || trial == RouteTrial::Balanced280) return &lecture10::balanced::optimizedPath;
+  if (trial == RouteTrial::ExitTrial) return &lecture10::exitTrial::optimizedPath;
+  if (trial == RouteTrial::AccelTrial) return &lecture10::accelTrial::optimizedPath;
+  if (trialPreviewMs(trial)) return &lecture10::preview::optimizedPath;
+  if (trial == RouteTrial::CourseTrial) return &lecture10::courseTrial::optimizedPath;
   if (trial == RouteTrial::Sprint) return &lecture10::sprint::optimizedPath;
 #ifdef HAVE_FLOOR_ROUTES
   if (trial == RouteTrial::Score) return &lecture10::floorScore::optimizedPath;
@@ -167,18 +201,26 @@ const char *trialName(RouteTrial trial)
   {
     case RouteTrial::Balanced280:
     case RouteTrial::Balanced: return lecture10::balanced::smoothVersion;
+    case RouteTrial::AccelTrial: return lecture10::accelTrial::smoothVersion;
+    case RouteTrial::ExitTrial: return lecture10::exitTrial::smoothVersion;
+    case RouteTrial::StopTrial:
+    case RouteTrial::Preview80:
+    case RouteTrial::Preview120: return lecture10::preview::smoothVersion;
+    case RouteTrial::CourseTrial: return lecture10::courseTrial::smoothVersion;
     case RouteTrial::Sprint: return lecture10::sprint::smoothVersion;
 #ifdef HAVE_FLOOR_ROUTES
     case RouteTrial::Score: return lecture10::floorScore::smoothVersion;
     case RouteTrial::Fastest: return lecture10::floorFast::smoothVersion;
 #endif
+    case RouteTrial::Arc70: return "arc70";
+    case RouteTrial::Arc120: return "arc120";
     case RouteTrial::Envelope: return "envelope";
     case RouteTrial::MatchedPivot: return "matched-pivot";
     case RouteTrial::Smooth: return lecture10::smoothVersion;
     default: return "original";
   }
 }
-constexpr char firmwareVersion[] = "floor-route-v5";
+constexpr char firmwareVersion[] = "floor-route-v10";
 floortrial::SlipScreen slipScreen;
 floortrial::BiasWindow floorBias;
 floortrial::Profile armedProfile{}, runProfile{};
@@ -634,6 +676,11 @@ void printPidHeader(const char *name, const PID_Coefficients &c, float limit)
   Serial.println();
 }
 
+bool isFloorTrial(RouteTrial trial)
+{
+  return trial == RouteTrial::Envelope || trial == RouteTrial::Arc70 || trial == RouteTrial::Arc120;
+}
+
 void printLog(bool manual)
 {
   if (state > 0)
@@ -669,6 +716,12 @@ void printLog(bool manual)
   Serial.print(" each sized ");  Serial.print(sizeof(LogData)); Serial.println(" bytes");
   Serial.print("% Route outer controller ");
   Serial.println(runLqr ? trialGains(runTrial).version : "pid");
+  Serial.print("% Steering preview (ms) "); Serial.println(trialPreviewMs(runTrial));
+  if (trialPreviewMs(runTrial))
+  {
+    Serial.print("% Brake anticipation and exit preview (ms) ");
+    Serial.print(brakeAnticipationMs(runTrial)); Serial.print(" "); Serial.println(exitPreviewMs(runTrial));
+  }
   Serial.print("% Floor forward bias and validation residual (m/s^2)");
   printLogValue(runBiasOffset); printLogValue(runBiasResidual); Serial.println();
   if (runLqr)
@@ -703,7 +756,7 @@ void printLog(bool manual)
       printLogValue(imuToBody[row][col]);
   Serial.println();
   Serial.print("% Trajectory result "); Serial.println(trajectoryResult);
-  if (runTrial == RouteTrial::Envelope)
+  if (isFloorTrial(runTrial))
   {
     Serial.print("% Floor envelope ");
     Serial.println(runProfile.shape == floortrial::Shape::Straight ? "straight" :
@@ -955,14 +1008,19 @@ void printStatus()
       (calArmed && calMode == CAL_ENVELOPE ? RouteTrial::Envelope : selectedTrial);
   int n = snprintf(msg, sizeof(msg),
       "%% status firmware=%s state=%d calState=%d logs=%d/%d logPending=%d calPending=%d "
-      "usb=%d dtr=%d heap=%lu truncated=%d live=%d routeController=%s routeShape=%s calMode=%s calArmed=%d\r\n",
+      "usb=%d dtr=%d heap=%lu truncated=%d live=%d routeController=%s routeShape=%s previewMs=%u calMode=%s calArmed=%d\r\n",
       firmwareVersion, state, calState, logsCnt, logsMax,
       logPending ? 1 : 0, calPending ? 1 : 0,
       usb.usbIsUp ? 1 : 0, Serial ? 1 : 0, heapFree,
       logTruncated ? 1 : 0, liveLogEnabled ? 1 : 0,
-      trial == RouteTrial::OriginalPid ? "pid" : trialGains(trial).version, trialName(trial), calModeName(calMode), calArmed ? 1 : 0);
+      trial == RouteTrial::OriginalPid ? "pid" : trialGains(trial).version, trialName(trial), trialPreviewMs(trial), calModeName(calMode), calArmed ? 1 : 0);
   if (n > 0)
     usb.send(msg);
+  if (trialPreviewMs(trial))
+  {
+    snprintf(msg, sizeof(msg), "%% brakeMs=%u exitPreviewMs=%u\r\n", brakeAnticipationMs(trial), exitPreviewMs(trial));
+    usb.send(msg);
+  }
   snprintf(msg, sizeof(msg), "%% stationary floor bias ready=%d offset=%.3f residual=%.3f m/s^2\r\n",
            floorBias.ready, floorBias.offset, floorBias.residual);
   usb.send(msg);
@@ -1046,14 +1104,22 @@ bool start()
   computedControl[1] = 0.0f;
   captureStartUs = micros();
   runTrial = envelope ? RouteTrial::Envelope : selectedTrial;
-  activeLogDivider = envelope ? envelopeLogDivider : logDivider;
-  if (envelope) { runProfile = armedProfile; envelopeRun = {}; }
+  activeLogDivider = isFloorTrial(runTrial) ? envelopeLogDivider : logDivider;
+  if (isFloorTrial(runTrial))
+  {
+    if (envelope)
+      runProfile = armedProfile;
+    else
+      runProfile = runTrial == RouteTrial::Arc120 ? floortrial::arc120 : floortrial::arc70;
+    envelopeRun = {};
+  }
   runLqr = runTrial != RouteTrial::OriginalPid && useLecture10Trajectory && useKfFeedback;
   runExitBearing = trialPath(runTrial) ? trialPath(runTrial)->exitBearing :
                    runTrial == RouteTrial::MatchedPivot ? lecture10::optimizedPath.exitBearing : lecture10::exitHeading;
   runExitCos = cosf(runExitBearing);
   runExitSin = sinf(runExitBearing);
   routeLqr = {};
+  previewGuidance = {};
   slipScreen = {};
   routePeakError = routeSeconds = 0;
   originCos = cosf(poseHeading);
@@ -1366,7 +1432,7 @@ bool gyroFeedbackReady()
 void closedLoopTrajectory(bool newPress)
 {
   if (state == 0 && !newPress) return;
-  if (state > 0 && newPress && (runTrial == RouteTrial::Envelope ||
+  if (state > 0 && newPress && (isFloorTrial(runTrial) || trialPreviewMs(runTrial) || runTrial == RouteTrial::CourseTrial ||
       runTrial == RouteTrial::Balanced || runTrial == RouteTrial::Balanced280 || runTrial == RouteTrial::Sprint ||
       runTrial == RouteTrial::Score || runTrial == RouteTrial::Fastest))
   {
@@ -1425,7 +1491,7 @@ void closedLoopTrajectory(bool newPress)
       slipScreen.sample(nowUs-captureStartUs, .5f*(right+left), (right-left)/wheelBase,
                         kfForwardAccelInput, kfGyroYawInput, valid);
     }
-    if (runTrial == RouteTrial::Envelope)
+    if (isFloorTrial(runTrial))
     {
       const float wheelSpeed = .5f*(controlFeedback[0]+controlFeedback[1])*wheelRadius/gear;
       const float stoppingSpeed = fmaxf(fabsf(estimator.v), fabsf(wheelSpeed));
@@ -1442,15 +1508,20 @@ void closedLoopTrajectory(bool newPress)
       desiredHeading = wrapAngle(poseStartTheta + ref.heading);
       return;
     }
+    const float x = originCos * pose[0] + originSin * pose[1];
+    const float y = originCos * pose[1] - originSin * pose[0];
     if (lecture10Profile.driveExit)
-      routePeakError = fmaxf(routePeakError, lecture10::markingError(
-          originCos * pose[0] + originSin * pose[1], originCos * pose[1] - originSin * pose[0],
-          runExitCos, runExitSin));
+      routePeakError = fmaxf(routePeakError, lecture10::markingError(x, y, runExitCos, runExitSin));
     const auto *path = trialPath(runTrial);
-    const auto ref = path ?
-        lecture10::smoothCommand(*path, lecture10Run, elapsed, routeDistance,
-                                 estimator.v, estimator.omega) :
-        lecture10::lecture10TrajectoryCommand(lecture10Run, elapsed, routeDistance,
+    const unsigned previewMs = trialPreviewMs(runTrial);
+    lecture10::Reference ref;
+    if (previewMs)
+      ref = previewGuidance.command(*path, lecture10Run, elapsed, routeDistance, estimator.v,
+                                    estimator.omega, x, y, previewMs, brakeAnticipationMs(runTrial), exitPreviewMs(runTrial));
+    else if (path)
+      ref = lecture10::smoothCommand(*path, lecture10Run, elapsed, routeDistance, estimator.v, estimator.omega);
+    else
+      ref = lecture10::lecture10TrajectoryCommand(lecture10Run, elapsed, routeDistance,
             poseHeadingTotal - poseStartHeadingTotal, estimator.omega, lecture10Profile, runExitBearing);
     if (lecture10Run.phase <= lecture10::Complete)
     {
@@ -2714,6 +2785,42 @@ bool decodeExperiment(const char *buf)
       selectedTrial = RouteTrial::MatchedPivot;
       usb.send("% LQR matched pivot route selected; press start\r\n");
     }
+    else if (argLength == 10 && !strncmp(p, "route stop", 10))
+    {
+      selectedTrial = RouteTrial::StopTrial;
+      usb.send("% terminal braking trial selected\r\n");
+    }
+    else if (argLength == 10 && !strncmp(p, "route exit", 10))
+    {
+      selectedTrial = RouteTrial::ExitTrial;
+      usb.send("% exit-preview trial selected\r\n");
+    }
+    else if (argLength == 11 && !strncmp(p, "route accel", 11))
+    {
+      selectedTrial = RouteTrial::AccelTrial;
+      usb.send("% faster straight acceleration trial selected\r\n");
+    }
+    else if ((argLength == 15 && !strncmp(p, "route preview80", 15)) ||
+             (argLength == 16 && !strncmp(p, "route preview120", 16)))
+    {
+      selectedTrial = argLength == 15 ? RouteTrial::Preview80 : RouteTrial::Preview120;
+      usb.send("% preview course selected; check cal status, then press start\r\n");
+    }
+    else if (argLength == 11 && !strncmp(p, "route trial", 11))
+    {
+      selectedTrial = RouteTrial::CourseTrial;
+      usb.send("% Lecture 10 full-course trial selected; press start\r\n");
+    }
+    else if (argLength == 12 && !strncmp(p, "route arc120", 12))
+    {
+      selectedTrial = RouteTrial::Arc120;
+      usb.send("% 1.20 m/s left arc selected; press start\r\n");
+    }
+    else if (argLength == 11 && !strncmp(p, "route arc70", 11))
+    {
+      selectedTrial = RouteTrial::Arc70;
+      usb.send("% 0.70 m/s left arc selected; press start\r\n");
+    }
     else if (argLength == 14 && !strncmp(p, "route balanced", 14))
     {
       selectedTrial = RouteTrial::Balanced;
@@ -2739,7 +2846,7 @@ bool decodeExperiment(const char *buf)
       usb.send("% generate floor_route_table.h from measured trials and rebuild first\r\n");
 #endif
     }
-    else usb.send("% usage: cal route smooth|pivot|balanced|balanced280|sprint|score|fast\r\n");
+    else usb.send("% usage: cal route stop|exit|accel|preview120|preview80|trial|arc120|arc70|smooth|pivot|balanced|balanced280|sprint|score|fast\r\n");
   }
   else if (strncmp(p, "controller", 10) == 0)
   {
@@ -2822,14 +2929,14 @@ bool decodeExperiment(const char *buf)
   {
     if (calArmed && calMode == CAL_ENVELOPE)
       usb.send("% envelope trial armed; capture starts on the next press\r\n");
-    else if (calMode == CAL_NONE && runTrial == RouteTrial::Envelope && logsCnt > 0)
+    else if (calMode == CAL_NONE && isFloorTrial(runTrial) && logsCnt > 0)
       printLog(true);
     else printCalLog(true);
   }
   else if (strncmp(p, "retrymag", 8) == 0)
     imu2.retryMag();
   else
-    usb.send("% cal commands: mag | noise | track | yaw | upside | lqrid | envelope | controller pid|lqr | route smooth|pivot|balanced|balanced280|sprint|score|fast | imu | gains left|right|yaw Kp Ki | stream [Hz] | stop | clear | status | log | retrymag\r\n");
+    usb.send("% cal commands: mag | noise | track | yaw | upside | lqrid | envelope | controller pid|lqr | route stop|exit|accel|preview120|preview80|trial|arc120|arc70|smooth|pivot|balanced|balanced280|sprint|score|fast | imu | gains left|right|yaw Kp Ki | stream [Hz] | stop | clear | status | log | retrymag\r\n");
   return true;
 }
 

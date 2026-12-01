@@ -17,19 +17,25 @@ the Teensy requires to recognize an attached serial reader. Wait for that
 startup output, then press the robot's run button once. A completed run is
 sent and saved automatically; no `log` command is required.
 
-After upload or power-on, the start button runs the **balanced** Lecture 10 course
+After upload or power-on, Start runs the **full Lecture 10 course with a 0.80 m/s circle target, 120 ms steering preview and 60 ms terminal braking anticipation**.
+Check `firmware=floor-route-v10`, `routeShape=smooth-b3cfde3857`, `previewMs=120`, `brakeMs=60` and `stationary floor bias ready=1` with `cal status`.
+Start on the 1.00 m entry marking. The robot follows the 1.00 m diameter circle and stops on the 1.50 m parallel return.
+A second press during this trial or `cal stop` aborts it. Reselect it with `cal route stop`. Use `cal route preview120` for the v9 baseline, `cal route exit` for the exit-preview trial and `cal route accel` for the subsequent acceleration trial. Use `cal route preview80` for the comparison on the same path and `cal route trial` for the v8 course.
+[Simulation and floor comparison](LQR.md#stop-and-wheel-pi-trials)
+
+Select `cal route balanced` for the full scored Lecture 10 course
 with moving turns and the 100 Hz LQR. It holds 0.45 m/s for the first metre of the circle,
 then ramps to 0.55 m/s and returns to 0.45 m/s before the exit turn.
 Select `cal route smooth` for the slower baseline
 or `cal route pivot` for its matched stop-and-turn comparison. The commands
 `cal controller pid` and `cal controller lqr` select the original pivot course.
-Use `cal route balanced` to return to the default course, or
+Use `cal route arc70` for the 0.70 m/s isolated arc, `cal route arc120` for the 1.20 m/s isolated arc, or
 `cal route sprint` for the 10 s target. [Simulated results and trial procedure](LQR.md#faster-moving-turn-trials)
 Select `cal route balanced280` for the heading-weight trial on the same course. [Controller comparison procedure](LQR.md#balanced-heading-weight-trial)
 Use `cal lqrid` for the 18 s wheel-PI identification experiment.
 The start button uses a stationary floor bias check. Place the robot on the course and look for
 `stationary floor bias ready=1` in `cal status` before starting. The measured speed and
-traction trials use `cal envelope`. Confirm `firmware=floor-route-v5` in `cal status` and `calArmed=1` before starting the one-shot maneuver. The encoder/IMU screen runs without a camera. [Floor procedure](LQR.md#floor-experiment-and-faster-route-trials)
+traction trials use `cal envelope`. Confirm `firmware=floor-route-v10` in `cal status` and `calArmed=1` before starting the one-shot maneuver. The encoder/IMU screen runs without a camera. [Floor procedure](LQR.md#floor-experiment-and-faster-route-trials)
 The capture procedure, gain reproduction commands and score definitions are in
 [Lecture 10 LQR trials](LQR.md).
 

@@ -61,6 +61,31 @@ class FloorTrial(unittest.TestCase):
             grouped = compare(manifest, by_controller=True)
             self.assertEqual(grouped["lqr-candidate"]["median_score"], 8.5)
             self.assertEqual(grouped["lqr-baseline"]["runs"][0]["exit_yaw_rms_rad_s"], 0.)
+            for name in log_names:
+                log = work/name
+                version = log.stem.split("-")[0]
+                ms = 80 if version == "baseline" else 120
+                log.write_text(log.read_text().replace(f"% Route outer controller lqr-{version}",
+                               f"% Route outer controller lqr-shared\n% Steering preview (ms) {ms}"))
+            compared = compare(manifest, by_controller=True)
+            self.assertEqual(compared["lqr-shared-preview120"]["median_score"], 8.5)
+            phases = compared["lqr-shared-preview80"]["runs"][0]["sampled_onboard_peak_cm_by_phase"]
+            self.assertEqual(set(phases), {"25", "22", "24", "2"})
+            for name in log_names:
+                log = work/name
+                is_baseline = name.startswith("baseline")
+                coeffs = "0.04005 -0.03995" if is_baseline else "0.04405 -0.04395"
+                start = log.read_text().replace("(ms) 80", "(ms) 120")
+                log.write_text(start.replace("% Steering preview",
+                    f"% Wheel PI R b0,b1,b2,a1,a2,limit {coeffs} 0 -1 0 9\n% Steering preview"))
+            wheels = compare(manifest, by_controller=True)
+            self.assertEqual(wheels["lqr-shared-preview120-R0.04405,-0.04395"]["median_score"], 8.5)
+            for name in log_names:
+                log = work/name
+                if name.startswith("candidate"):
+                    log.write_text(log.read_text().replace("% Steering preview",
+                        "% Brake anticipation and exit preview (ms) 60 140\n% Steering preview"))
+            self.assertIn("smooth-test-preview120-brake60-exit140", compare(manifest))
             log.write_text(log.read_text().replace("smooth-test", "smooth-other"))
             with self.assertRaisesRegex(ValueError, "one trajectory"):
                 compare(manifest, by_controller=True)
