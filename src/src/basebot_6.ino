@@ -50,6 +50,7 @@ void printStatus();
 #include "aggressive_route_table.h"
 #include "course_trial_table.h"
 #include "preview_route_table.h"
+#include "circle_cruise_route_table.h"
 #include "stop_trial_table.h"
 #include "preview_guidance.h"
 #if __has_include("floor_route_table.h")
@@ -135,7 +136,7 @@ constexpr auto lecture10Profile = lecture10::rampedFullRoute; // fullRoute repla
 lecture10::State lecture10Run;
 lqr::Controller routeLqr;
 lecture10::PreviewGuidance previewGuidance;
-enum class RouteTrial { OriginalPid, OriginalLqr, MatchedPivot, Smooth, Balanced, Balanced280, Sprint, Score, Fastest, Envelope, Arc70, Arc120, CourseTrial, Preview80, Preview120, StopTrial, ExitTrial, AccelTrial, CircleTrim };
+enum class RouteTrial { OriginalPid, OriginalLqr, MatchedPivot, Smooth, Balanced, Balanced280, Sprint, Score, Fastest, Envelope, Arc70, Arc120, CourseTrial, Preview80, Preview120, StopTrial, ExitTrial, AccelTrial, CircleTrim, CircleTrim80 };
 constexpr bool smoothRouteAvailable = useLecture10Trajectory && lecture10Profile.driveExit && useKfFeedback;
 constexpr RouteTrial bootTrial = smoothRouteAvailable ? RouteTrial::CircleTrim : RouteTrial::OriginalPid;
 RouteTrial selectedTrial = bootTrial, runTrial = bootTrial;
@@ -154,9 +155,14 @@ constexpr RouteGains heading280Gains{lqr::balanced280::version, lqr::balanced280
 struct WheelSpeeds;
 enum CalMode : uint8_t;
 
+bool usesCircleTrim(RouteTrial trial)
+{
+  return trial == RouteTrial::CircleTrim || trial == RouteTrial::CircleTrim80;
+}
+
 unsigned brakeAnticipationMs(RouteTrial trial)
 {
-  if (trial == RouteTrial::CircleTrim || trial == RouteTrial::StopTrial || trial == RouteTrial::ExitTrial || trial == RouteTrial::AccelTrial)
+  if (usesCircleTrim(trial) || trial == RouteTrial::StopTrial || trial == RouteTrial::ExitTrial || trial == RouteTrial::AccelTrial)
     return lecture10::stopTrialMs;
   return 0;
 }
@@ -182,6 +188,7 @@ const RouteGains &trialGains(RouteTrial trial)
 
 const lecture10::SmoothPath *trialPath(RouteTrial trial)
 {
+  if (trial == RouteTrial::CircleTrim) return &lecture10::circleCruise::optimizedPath;
   if (trial == RouteTrial::Balanced || trial == RouteTrial::Balanced280) return &lecture10::balanced::optimizedPath;
   if (trial == RouteTrial::ExitTrial) return &lecture10::exitTrial::optimizedPath;
   if (trial == RouteTrial::AccelTrial) return &lecture10::accelTrial::optimizedPath;
@@ -203,7 +210,8 @@ const char *trialName(RouteTrial trial)
     case RouteTrial::Balanced: return lecture10::balanced::smoothVersion;
     case RouteTrial::AccelTrial: return lecture10::accelTrial::smoothVersion;
     case RouteTrial::ExitTrial: return lecture10::exitTrial::smoothVersion;
-    case RouteTrial::CircleTrim:
+    case RouteTrial::CircleTrim: return lecture10::circleCruise::smoothVersion;
+    case RouteTrial::CircleTrim80:
     case RouteTrial::StopTrial:
     case RouteTrial::Preview80:
     case RouteTrial::Preview120: return lecture10::preview::smoothVersion;
@@ -720,7 +728,7 @@ void printLog(bool manual)
   Serial.print("% Steering preview (ms) "); Serial.println(trialPreviewMs(runTrial));
   if (trialPreviewMs(runTrial))
   {
-    Serial.print("% Local circle yaw trim (%) "); Serial.println(runTrial == RouteTrial::CircleTrim ? lecture10::circleTrimPercent : 0);
+    Serial.print("% Local circle yaw trim (%) "); Serial.println(usesCircleTrim(runTrial) ? lecture10::circleTrimPercent : 0);
     Serial.print("% Brake anticipation and exit preview (ms) ");
     Serial.print(brakeAnticipationMs(runTrial)); Serial.print(" "); Serial.println(exitPreviewMs(runTrial));
   }
@@ -1021,7 +1029,7 @@ void printStatus()
   if (trialPreviewMs(trial))
   {
     snprintf(msg, sizeof(msg), "%% brakeMs=%u exitPreviewMs=%u circleTrimPct=%u\r\n", brakeAnticipationMs(trial), exitPreviewMs(trial),
-             trial == RouteTrial::CircleTrim ? lecture10::circleTrimPercent : 0u);
+             usesCircleTrim(trial) ? lecture10::circleTrimPercent : 0u);
     usb.send(msg);
   }
   snprintf(msg, sizeof(msg), "%% stationary floor bias ready=%d offset=%.3f residual=%.3f m/s^2\r\n",
@@ -1521,7 +1529,7 @@ void closedLoopTrajectory(bool newPress)
     if (previewMs)
       ref = previewGuidance.command(*path, lecture10Run, elapsed, routeDistance, estimator.v,
                                     estimator.omega, x, y, previewMs, brakeAnticipationMs(runTrial), exitPreviewMs(runTrial),
-                                    runTrial == RouteTrial::CircleTrim);
+                                    usesCircleTrim(runTrial));
     else if (path)
       ref = lecture10::smoothCommand(*path, lecture10Run, elapsed, routeDistance, estimator.v, estimator.omega);
     else
@@ -2792,7 +2800,12 @@ bool decodeExperiment(const char *buf)
     else if (argLength == 10 && !strncmp(p, "route trim", 10))
     {
       selectedTrial = RouteTrial::CircleTrim;
-      usb.send("% local circle yaw trim selected\r\n");
+      usb.send("% 0.75 m/s circle cruise with yaw trim selected\r\n");
+    }
+    else if (argLength == 12 && !strncmp(p, "route trim80", 12))
+    {
+      selectedTrial = RouteTrial::CircleTrim80;
+      usb.send("% 0.80 m/s circle cruise with yaw trim selected\r\n");
     }
     else if (argLength == 10 && !strncmp(p, "route stop", 10))
     {
@@ -2855,7 +2868,7 @@ bool decodeExperiment(const char *buf)
       usb.send("% generate floor_route_table.h from measured trials and rebuild first\r\n");
 #endif
     }
-    else usb.send("% usage: cal route trim|stop|exit|accel|preview120|preview80|trial|arc120|arc70|smooth|pivot|balanced|balanced280|sprint|score|fast\r\n");
+    else usb.send("% usage: cal route trim|trim80|stop|exit|accel|preview120|preview80|trial|arc120|arc70|smooth|pivot|balanced|balanced280|sprint|score|fast\r\n");
   }
   else if (strncmp(p, "controller", 10) == 0)
   {
@@ -2945,7 +2958,7 @@ bool decodeExperiment(const char *buf)
   else if (strncmp(p, "retrymag", 8) == 0)
     imu2.retryMag();
   else
-    usb.send("% cal commands: mag | noise | track | yaw | upside | lqrid | envelope | controller pid|lqr | route trim|stop|exit|accel|preview120|preview80|trial|arc120|arc70|smooth|pivot|balanced|balanced280|sprint|score|fast | imu | gains left|right|yaw Kp Ki | stream [Hz] | stop | clear | status | log | retrymag\r\n");
+    usb.send("% cal commands: mag | noise | track | yaw | upside | lqrid | envelope | controller pid|lqr | route trim|trim80|stop|exit|accel|preview120|preview80|trial|arc120|arc70|smooth|pivot|balanced|balanced280|sprint|score|fast | imu | gains left|right|yaw Kp Ki | stream [Hz] | stop | clear | status | log | retrymag\r\n");
   return true;
 }
 

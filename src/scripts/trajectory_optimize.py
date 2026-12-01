@@ -59,9 +59,10 @@ def main():
     print(f"Selected {best['route_id']} with simulated T + E of {best['score']:.4f}.")
     if args.outdir is not None:
         args.outdir.mkdir(parents=True, exist_ok=True)
+        (args.outdir / "circle_cruise_route_table.h").write_text(cpp_header(best_path, "lecture10::circleCruise"))
         (args.outdir / "preview_route_table.h").write_text(cpp_header(best_path, "lecture10::preview"))
         (args.outdir / "result.json").write_text(output + "\n")
-        print(f"Wrote result.json and preview_route_table.h to {args.outdir}")
+        print(f"Wrote result.json, circle_cruise_route_table.h and preview_route_table.h to {args.outdir}")
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ uv run --isolated --locked --python 3.12 python src/scripts/trajectory_optimize.
 
 The optimizer compares three exit blends while holding the v11 controller, entry blend and speed limits fixed. For each blend, it rounds the two corners of the tape marking and solves for squared speed along the path. It then simulates the resulting table with the fitted plant and embedded steering guidance. Among completed runs that keep moving through the turns without wheel-voltage clipping, it selects the lowest **T (seconds) + peak marking error (centimetres)**.
 
-With the supplied model the 10 cm exit blend wins. It takes 9.834 s with 1.727 cm peak error (score 11.561). The estimated endpoint error is 1.369 cm and is reported separately. Open `/tmp/route-trial/result.json` for all three candidates. The winner's firmware table is `/tmp/route-trial/preview_route_table.h`. Compare its route ID and controller ID with the log headers when evaluating a floor run.
+With 0.75 m/s circle cruise and 120 ms exit preview, the model selects the deployed 10 cm exit blend (9.980 s, 1.729 cm simulated peak error, score 11.709). Open `/tmp/route-trial/result.json` for all three candidates. The circle-cruise firmware table is `/tmp/route-trial/circle_cruise_route_table.h`. Compare its route ID and controller ID with the log headers when evaluating a floor run.
 
 Start reading at [trajectory_optimize.py](scripts/trajectory_optimize.py) for the search, [course.py](scripts/trajectory/course.py) for the v11 settings and [route.py](scripts/trajectory/route.py) for geometry, speed constraints and table generation.
 
@@ -51,11 +51,11 @@ the Teensy requires to recognize an attached serial reader. Wait for that
 startup output, then press the robot's run button once. A completed run is
 sent and saved automatically; no `log` command is required.
 
-After upload or power-on, Start runs the **local circle yaw-trim trial on the full Lecture 10 course with a 0.80 m/s circle target, 120 ms steering preview and 60 ms terminal braking anticipation**.
-Check `firmware=floor-route-v11`, `routeShape=smooth-b3cfde3857`, `previewMs=120`, `brakeMs=60`, `circleTrimPct=2` and `stationary floor bias ready=1` with `cal status`.
+After upload or power-on, Start runs the **local circle yaw-trim trial on the full Lecture 10 course with a 0.75 m/s circle target, 120 ms steering and exit preview, and 60 ms terminal braking anticipation**.
+Check `firmware=floor-route-v11`, `routeShape=smooth-7da69c493f`, `previewMs=120`, `brakeMs=60`, `exitPreviewMs=120`, `circleTrimPct=2` and `stationary floor bias ready=1` with `cal status`.
 Start on the 1.00 m entry marking. The robot follows the 1.00 m diameter circle and stops on the 1.50 m parallel return.
-A second press during this trial or `cal stop` aborts it. Reselect it with `cal route trim`. Select `cal route stop` for the same course with zero trim. Use `cal route preview120` for the v9 baseline, `cal route exit` for the exit-preview trial and `cal route accel` for the subsequent acceleration trial. Use `cal route preview80` for the comparison on the same path and `cal route trial` for the v8 course.
-[Simulation and floor comparison](LQR.md#local-circle-yaw-trim)
+A second press during this trial or `cal stop` aborts it. Reselect it with `cal route trim`. While idle, select `cal route trim80` for the matched 0.80 m/s run (`smooth-b3cfde3857`). Both speeds use 2% circle trim. Select `cal route stop` for the 0.80 m/s course with zero trim. Use `cal route preview120` for the v9 baseline, `cal route exit` for the exit-preview trial and `cal route accel` for the subsequent acceleration trial. Use `cal route preview80` for the comparison on the same path and `cal route trial` for the v8 course.
+[Circle-speed floor trial](LQR.md#first-110-ms-floor-capture-and-circle-tracking)
 
 Select `cal route balanced` for the full scored Lecture 10 course
 with moving turns and the 100 Hz LQR. It holds 0.45 m/s for the first metre of the circle,

@@ -88,10 +88,10 @@ The procedures below use older serial-triggered experiments. They are optional;
 the default turn-rate experiment above is fully automatic.
 
 Build/upload the firmware before these trials. The controller tuning block in
-`src/src/tuning.h` sets 7 V maximum wheel voltage, wheel PI Kp 0.05/0.04 and
-Ki 0.1, and trial yaw PI Kp 2.5 and Ki 12.5. Gains use a 1 ms Tustin
-discretization. Trial gains are RAM-only; retain successful values in the
-`tuning.h` block before the next rebuild.
+`src/src/tuning.h` sets a 9 V wheel voltage limit, wheel PI Kp 0.050 left and
+0.040 right, and Ki 0.100 on both wheels. The yaw PI uses
+Kp 2.5 and Ki 12.5. Gains use a 1 ms Tustin discretization. Serial
+`cal gains` overrides last until reset.
 
 ## 1. Measure yaw before driving
 

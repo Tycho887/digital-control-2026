@@ -253,7 +253,7 @@ void URobot::sendHelp()
   usb.send(reply);
   snprintf(reply, MRL, "%% -- \tcal mag|noise|track|yaw|upside|lqrid|stop|log|retrymag \tCalibration experiments\r\n");
   usb.send(reply);
-  usb.send("% -- cal route trim|stop|exit|accel|preview120|preview80|trial|arc120|arc70|smooth|pivot|balanced|balanced280|sprint   Select a floor arc or Lecture 10 LQR course\r\n");
+  usb.send("% -- cal route trim|trim80|stop|exit|accel|preview120|preview80|trial|arc120|arc70|smooth|pivot|balanced|balanced280|sprint   Select a floor arc or Lecture 10 LQR course\r\n");
   usb.send("% -- cal controller pid|lqr   Select Lecture 10 controller while idle\r\n");
   snprintf(reply, MRL, "%% -- \thelp \tSend on-line help\r\n");
   usb.send(reply);

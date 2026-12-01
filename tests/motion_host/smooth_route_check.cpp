@@ -4,6 +4,7 @@
 #include "course_trial_table.h"
 #include "preview_guidance.h"
 #include "preview_route_table.h"
+#include "circle_cruise_route_table.h"
 #include "stop_trial_table.h"
 #include <cassert>
 #include <cmath>
@@ -124,9 +125,9 @@ void checkPreview(unsigned ms)
   assert(state.phase == Complete);
 }
 
-void checkLocalCircleTrim()
+void checkLocalCircleTrim(const SmoothPath &path, float cruise)
 {
-  const auto &path = preview::optimizedPath;
+  assert(std::abs(path.arcCruise - cruise) < 1e-6f);
   // Sweep encoder progress through all five moving segments of the actual course.
   State baseRun, trimRun;
   PreviewGuidance base, trim;
@@ -144,7 +145,8 @@ void checkLocalCircleTrim()
     }
     else if (degrees <= 15.f)
     {
-      assert(std::abs(a.yawRate - 1.6f) < 1e-5f && std::abs(b.yawRate - 1.568f) < 1e-5f);
+      assert(std::abs(a.velocity - cruise) < 1e-5f);
+      assert(std::abs(a.yawRate - cruise/radius) < 1e-5f && std::abs(b.yawRate - .98f*a.yawRate) < 1e-5f);
       ++full;
     }
     else
@@ -158,7 +160,9 @@ void checkLocalCircleTrim()
 
 int main()
 {
-  checkLocalCircleTrim();
+  checkLocalCircleTrim(circleCruise::optimizedPath, .75f);
+  checkLocalCircleTrim(preview::optimizedPath, .80f);
+  check(circleCruise::optimizedPath);
   check(exitTrial::optimizedPath);
   check(accelTrial::optimizedPath);
   const auto &stopPath = preview::optimizedPath;

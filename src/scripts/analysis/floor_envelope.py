@@ -271,12 +271,37 @@ def physical_score(c, video):
 
 def route_score(c, video=None):
     if video:
-        return dict(source="video",**physical_score(c,video))
-    score = estimated_course_score(c)
-    if score is None:
-        raise ValueError(f"{c.label}: score requires a completed route")
-    return dict(log=c.label,source="onboard odometry estimate",time_s=score[0],
-                estimated_peak_cm=score[1],estimated_score=score[2],screen=slip_screen(c))
+        result = dict(source="video", **physical_score(c,video))
+    else:
+        score = estimated_course_score(c)
+        if score is None:
+            raise ValueError(f"{c.label}: score requires a completed route")
+        result = dict(log=c.label,source="onboard odometry estimate",time_s=score[0],
+                      estimated_peak_cm=score[1],estimated_score=score[2],screen=slip_screen(c))
+    if 26 in c.phase and 24 in c.phase:
+        result["exit_turn"] = exit_turn_metrics(c)
+    return result
+
+
+def exit_turn_metrics(c):
+    turn = c.phase == 26
+    wheel_error = c.rows[turn, 29:31] - c.rows[turn, 41:43]  # motor shaft rad/s
+    wheel_rms = np.sqrt(np.mean(wheel_error**2, axis=0))
+    first_exit = np.flatnonzero(c.phase == 24)[0]
+    bearing = header_numbers(c, "% Exit length")[1]
+    heading_error = c.rows[first_exit, 63] - bearing  # both relative to the start
+    wrapped_error = (heading_error + np.pi) % (2 * np.pi) - np.pi
+    flags = c.rows[:, 56].astype(int)
+    gyro_ready = (1 << 9) | (1 << 10) | (1 << 11)  # fresh, offset done, config valid
+    fast_exit = (c.phase == 24) & (c.rows[:, 2] > 0.5) & (abs(c.rows[:, 31]) < 0.02)
+    gyro = c.rows[fast_exit & ((flags & gyro_ready) == gyro_ready), 50]
+    return dict(
+        wheel_rms_motor_rad_s_LR=[value if np.isfinite(value) else None for value in wheel_rms],
+        heading_abs_error_deg=abs(np.rad2deg(wrapped_error)) if np.isfinite(wrapped_error) else None,
+        gyro_std_rad_s=np.std(gyro) if gyro.size >= 2 and np.isfinite(gyro).all() else None,
+        gyro_samples=int(gyro.size),
+        wheel_clip_samples=int(c.saturation.any(axis=1).sum()),
+    )
 
 
 def controller_metrics(c):

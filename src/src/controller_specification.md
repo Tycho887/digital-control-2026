@@ -104,7 +104,7 @@ $$\hat{p}_k = \hat{p}_{\text{pred}} + \alpha r, \qquad \hat{v}_k = \hat{v}_{k-1}
 
 ### B. Inner Wheel-Speed PI Controllers (`leftController`, `rightController`)
 * **Error Input:** $e_{m,i}[k] = \omega_{m,i,\text{ref}}[k] - \omega_{m,i,\text{meas}}[k]$ ($\text{rad/s}$).
-* **Output Saturation:** $\pm \text{controlVoltageLimit} = \pm 7.0\text{ V}$ (applied to H-bridge at $80\text{ kHz}$ PWM with `motorVoltage[0] = -u_L`, `motorVoltage[1] = +u_R`).
+* The wheel PI output limit is $\pm 9.0\text{ V}$. The H-bridge uses $80\text{ kHz}$ PWM with `motorVoltage[0] = -u_L` and `motorVoltage[1] = +u_R`.
 * **Coefficients ($T_s = 1\text{ ms}$):**
 
 | Controller | $b_0$ | $b_1$ | $b_2$ | $a_1$ | $a_2$ |

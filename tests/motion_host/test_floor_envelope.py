@@ -27,10 +27,20 @@ class FloorTrial(unittest.TestCase):
                     for version, duration in (("baseline",2.0),("candidate",1.5)):
                         log = work/f"{version}-{repeat}.log"
                         video = log.with_suffix(".csv")
-                        rows = np.zeros((4,71))
-                        rows[:,1] = [25, 22, 24, 2]
+                        rows = np.zeros((11,71))
+                        rows[:,1] = [25, 22, 26, 26, 24, 24, 24, 24, 24, 24, 2]
                         rows[:,9] = 11.4 + repeat*.1
-                        rows[:,16] = np.linspace(0,duration*1e6-1000,4)
+                        rows[:,16] = np.linspace(0,duration*1e6-1000,len(rows))
+                        rows[2:4,29:31] = [[1, 6], [4, 2]]
+                        rows[2:4,41:43] = [[4, 2], [1, 6]]
+                        rows[4,63] = -np.pi - np.deg2rad(6)
+                        rows[4:10,2] = [.5, .6, .6, .6, .6, .6]
+                        rows[5,31] = -.02
+                        rows[4:10,50] = [8, 8, 8, 1, 3, 8]
+                        rows[:,56] = (1 << 9) | (1 << 10) | (1 << 11)
+                        rows[6,56] = 0
+                        rows[9,56] = 1 << 9
+                        rows[0,56] += 32 + 64  # both wheels clip in one sample
                         with log.open("w") as stream:
                             stream.write(f"% Basebot log for test\n% log format 4\n% Trajectory Lecture 10 {version}: test\n"
                                          "% Sample time 1000 us, log divider 10, gear 9.6, wheel radius 0.0315 m, wheel base 0.14 m, PPR 48\n"
@@ -39,7 +49,7 @@ class FloorTrial(unittest.TestCase):
                                          "% Exit length (m), exit heading (rad), arc cruise (m/s) 1.5 3.14159 .25\n"
                                          f"% Estimated route T(s) E(cm) T+E {duration} 7 {duration+7}\n")
                             np.savetxt(stream,rows)
-                            stream.write("% sent 4 log lines\n")
+                            stream.write(f"% sent {len(rows)} log lines\n")
                         t = np.linspace(0,duration,101)
                         np.savetxt(video,np.c_[t,t/duration,np.full_like(t,.02+repeat*.001),0*t],
                                    delimiter=",",comments="",header="t_s,x_m,y_m,heading_deg")
@@ -47,6 +57,12 @@ class FloorTrial(unittest.TestCase):
             result = compare(manifest)
             self.assertAlmostEqual(result["baseline"]["median_score"],4.1)
             self.assertAlmostEqual(result["candidate"]["median_score"],3.6)
+            metrics = result["baseline"]["runs"][0]["exit_turn"]
+            self.assertEqual(metrics["wheel_rms_motor_rad_s_LR"], [3., 4.])
+            self.assertAlmostEqual(metrics["heading_abs_error_deg"], 6., places=3)
+            self.assertEqual(metrics["gyro_samples"], 2)
+            self.assertEqual(metrics["gyro_std_rad_s"], 1.)
+            self.assertEqual(metrics["wheel_clip_samples"], 1)
             with manifest.open() as f:
                 log_names = [row["log"] for row in csv.DictReader(f)]
             manifest.write_text("log\n"+"\n".join(log_names)+"\n")
@@ -60,7 +76,7 @@ class FloorTrial(unittest.TestCase):
                                f"% Route outer controller lqr-{version}\n% Trajectory Lecture 10 smooth-test:"))
             grouped = compare(manifest, by_controller=True)
             self.assertEqual(grouped["lqr-candidate"]["median_score"], 8.5)
-            self.assertEqual(grouped["lqr-baseline"]["runs"][0]["exit_yaw_rms_rad_s"], 0.)
+            self.assertAlmostEqual(grouped["lqr-baseline"]["runs"][0]["exit_yaw_rms_rad_s"], .02/np.sqrt(6))
             for name in log_names:
                 log = work/name
                 version = log.stem.split("-")[0]
@@ -70,7 +86,7 @@ class FloorTrial(unittest.TestCase):
             compared = compare(manifest, by_controller=True)
             self.assertEqual(compared["lqr-shared-preview120"]["median_score"], 8.5)
             phases = compared["lqr-shared-preview80"]["runs"][0]["sampled_onboard_peak_cm_by_phase"]
-            self.assertEqual(set(phases), {"25", "22", "24", "2"})
+            self.assertEqual(set(phases), {"25", "22", "26", "24", "2"})
             for name in log_names:
                 log = work/name
                 is_baseline = name.startswith("baseline")
@@ -80,6 +96,7 @@ class FloorTrial(unittest.TestCase):
                     f"% Wheel PI R b0,b1,b2,a1,a2,limit {coeffs} 0 -1 0 9\n% Steering preview"))
             wheels = compare(manifest, by_controller=True)
             self.assertEqual(wheels["lqr-shared-preview120-R0.04405,-0.04395"]["median_score"], 8.5)
+            self.assertEqual(wheels["lqr-shared-preview120-R0.04405,-0.04395"]["runs"][0]["exit_turn"], metrics)
             for name in log_names:
                 log = work/name
                 if name.startswith("candidate"):
