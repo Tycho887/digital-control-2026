@@ -5,8 +5,8 @@ from .route import Limits, circle_profile, exit_bearing, make_path, verify_profi
 # the robot can accelerate to cruise and brake to the exit junction speed.
 BLEND_LIMITS = Limits(speed=1.00, arc=0.45, accel=1.50, brake=1.25, lateral=1.00)
 CIRCLE_SPEED_MPS = 0.80
-CIRCLE_ACCEL_MPS2 = 0.50
-CIRCLE_BRAKE_MPS2 = 0.80
+CIRCLE_ACCEL_MPS2 = 0.9
+CIRCLE_BRAKE_MPS2 = 0.9
 YAW_RATE_RAD_S = 2.0
 YAW_ACCEL_RAD_S2 = 8.0
 ENTRY_BLEND_M = 0.12
