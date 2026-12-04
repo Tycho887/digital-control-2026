@@ -19,7 +19,7 @@ def main():
     optimize.add_argument("--outdir", type=Path, required=True, help="directory for the best table and report")
     args = parser.parse_args()
 
-    firmware = ROOT / "src/src"
+    firmware = ROOT / "src/firmware"
     model = json.loads((ROOT / "src/lqr_results/design.json").read_text())
     # circleTrim uses the embedded balanced280 feedback and the local +x yaw correction.
     gains = (firmware / "balanced280_gains.h").read_text()

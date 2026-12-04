@@ -11,7 +11,7 @@ from .route import ROOT
 def build_simulator(tmp, coefficients):
     (tmp / "lqr_gains.h").write_text(coefficients)
     binary = tmp / "route"
-    subprocess.run(["c++", "-std=c++17", "-O2", "-I", str(tmp), "-I", str(ROOT/"src/src"),
+    subprocess.run(["c++", "-std=c++17", "-O2", "-I", str(tmp), "-I", str(ROOT/"src/firmware"),
                     str(Path(__file__).with_name("simulate_route_lqr.cpp")), "-o", str(binary)], check=True)
     return binary
 

@@ -7,7 +7,7 @@ Run these from the repository root. The Python optimizer uses the locked environ
 | Task | Command | Output |
 | --- | --- | --- |
 | Simulate the current Lecture 10 route | `uv run --isolated --locked --python 3.12 python src/scripts/trajectory_optimize.py baseline` | Route ID, controller settings, simulated time and tracking errors |
-| Compute steady-state Kalman gains | `g = kf_tune()` | Gains in MATLAB and MAT, CSV and C++ files in `kalman_filter_tuning/`. Pass an options struct to override noise or `output_dir`. |
+| Compute steady-state Kalman gains | `g = kf_tune()` | Gains in MATLAB and MAT, CSV and C++ files in `src/models/kalman_filter_tuning/`. Pass an options struct to override noise or `output_dir`. |
 | Inspect the newest compatible log | `report = log_plotting()` | Tracking, controller and course plots beside the log. Pass `logPath, outputDirectory` to select a capture and destination. |
 
 ### Worked trajectory example
@@ -35,7 +35,7 @@ Start reading at [trajectory_optimize.py](scripts/trajectory_optimize.py) for th
 ## Firmware and capture
 
 Open this directory (`src` in the repository) as the PlatformIO project.
-Its source directory is `src/src`, including `basebot_6.ino`.
+The sketch is [firmware/basebot_6.ino](firmware/basebot_6.ino). PlatformIO selects this directory with `src_dir = firmware`.
 
 Use PlatformIO's normal **Upload and Monitor** action. The project hook in
 `platformio/wait_for_monitor.py` waits up to 30 seconds for the Teensy's USB serial
@@ -55,7 +55,7 @@ After upload or power-on, Start runs the **local circle yaw-trim trial on the fu
 Check `firmware=floor-route-v11`, `routeShape=smooth-7da69c493f`, `previewMs=120`, `brakeMs=60`, `exitPreviewMs=120`, `circleTrimPct=2` and `stationary floor bias ready=1` with `cal status`.
 Start on the 1.00 m entry marking. The robot follows the 1.00 m diameter circle and stops on the 1.50 m parallel return.
 A second press during this trial or `cal stop` aborts it. Reselect it with `cal route trim`. While idle, select `cal route trim80` for the matched 0.80 m/s run (`smooth-b3cfde3857`). Both speeds use 2% circle trim. Select `cal route stop` for the 0.80 m/s course with zero trim. Use `cal route preview120` for the v9 baseline, `cal route exit` for the exit-preview trial and `cal route accel` for the subsequent acceleration trial. Use `cal route preview80` for the comparison on the same path and `cal route trial` for the v8 course.
-[Circle-speed floor trial](LQR.md#first-110-ms-floor-capture-and-circle-tracking)
+[Circle-speed floor trial](../documentation/experiments/LQR.md#first-110-ms-floor-capture-and-circle-tracking)
 
 Select `cal route balanced` for the full scored Lecture 10 course
 with moving turns and the 100 Hz LQR. It holds 0.45 m/s for the first metre of the circle,
@@ -64,14 +64,14 @@ Select `cal route smooth` for the slower baseline
 or `cal route pivot` for its matched stop-and-turn comparison. The commands
 `cal controller pid` and `cal controller lqr` select the original pivot course.
 Use `cal route arc70` for the 0.70 m/s isolated arc, `cal route arc120` for the 1.20 m/s isolated arc, or
-`cal route sprint` for the 10 s target. [Simulated results and trial procedure](LQR.md#faster-moving-turn-trials)
-Select `cal route balanced280` for the heading-weight trial on the same course. [Controller comparison procedure](LQR.md#balanced-heading-weight-trial)
+`cal route sprint` for the 10 s target. [Simulated results and trial procedure](../documentation/experiments/LQR.md#faster-moving-turn-trials)
+Select `cal route balanced280` for the heading-weight trial on the same course. [Controller comparison procedure](../documentation/experiments/LQR.md#balanced-heading-weight-trial)
 Use `cal lqrid` for the 18 s wheel-PI identification experiment.
 The start button uses a stationary floor bias check. Place the robot on the course and look for
 `stationary floor bias ready=1` in `cal status` before starting. The measured speed and
-traction trials use `cal envelope`. Confirm `firmware=floor-route-v11` in `cal status` and `calArmed=1` before starting the one-shot maneuver. The encoder/IMU screen runs without a camera. [Floor procedure](LQR.md#floor-experiment-and-faster-route-trials)
+traction trials use `cal envelope`. Confirm `firmware=floor-route-v11` in `cal status` and `calArmed=1` before starting the one-shot maneuver. The encoder/IMU screen runs without a camera. [Floor procedure](../documentation/experiments/LQR.md#floor-experiment-and-faster-route-trials)
 The capture procedure, gain reproduction commands and score definitions are in
-[Lecture 10 LQR trials](LQR.md).
+[Lecture 10 LQR trials](../documentation/experiments/LQR.md).
 
 For the optional **turn-rate calibration sequence**, keep the robot
 still for four seconds after pressing start: gyro and forward-acceleration
@@ -79,7 +79,7 @@ offsets are calibrated automatically. It then performs six four-second turns
 at +0.2, −0.2, +0.4, −0.4, +0.6 and −0.6 rad/s, with two seconds of motors-off
 coast-down after each turn. The complete run lasts 40 seconds. Only the wheel
 PI controllers drive the motors; yaw/heading feedback and reference limiters
-are bypassed. [The sequence and interpretation are documented here](TUNING.md).
+are bypassed. [The sequence and interpretation are documented here](../documentation/experiments/turn_rate_calibration.md).
 
 For a normal capture, `log_plotting` saves the chassis references, commands and estimates, the wheel/controller performance, and the estimated XY track in the starting frame. On a versioned Lecture 10 route the XY plot overlays the tape marking and matching generated route table. The returned report includes the selected file, data, coordinates and output paths.
 
@@ -215,11 +215,11 @@ control. A buffer allocation failure prevents starting a run; if a future
 sequence exceeds capacity, its log includes a warning about missing samples.
 
 The pose and velocity columns come from the stationary decoupled estimator in
-`src/src/kalman.h` and `kalman.cpp`. It runs at 1 kHz with state
+`src/firmware/kalman.h` and `kalman.cpp`. It runs at 1 kHz with state
 `[v, omega, b_a]`: forward acceleration drives `v`, wheel `v` corrects
 `[v, b_a]`, and the gyro / wheel `omega` correct `omega`. The firmware
 dead-reckons heading, XY position, and signed forward distance outside the filter.
-Experiment 12 enabled `useSimpsonOdometry` in `src/src/tuning.h` for the
+Experiment 12 enabled `useSimpsonOdometry` in `src/firmware/tuning.h` for the
 button trajectory. In that mode each first tick uses a trapezoid. The next tick completes a
 quadratic (Simpson) integral of `v` and `omega` over the two measured time
 intervals. A rejected tick breaks the pair, and a pair with an interval ratio
@@ -266,9 +266,9 @@ after calibration.
 The PID control path uses reference limiters for forward speed and turn rate, a
 heading lead-lag controller, yaw-rate PI, and the per-wheel encoder PI. All
 controller coefficients and limits are in the tuning block in
-`src/src/tuning.h`. The wheel coefficients come from `Motor_model_param.m`
+`src/firmware/tuning.h`. The wheel coefficients come from `src/models/Motor_model_param.m`
 (`Kp = 0.05/0.04`, `Ki = 0.1` at 1 ms), with a 9 V actuator limit. Trial yaw
-PI gains are `Kp = 2.5`, `Ki = 12.5`. [Follow the tuning sequence](TUNING.md)
+PI gains are `Kp = 2.5`, `Ki = 12.5`. [Follow the tuning sequence](../documentation/experiments/turn_rate_calibration.md)
 for measured yaw calibration and isolated wheel/yaw trials. There is no outer
 forward-velocity PID in this architecture. `useKfFeedback` near the top of
 `basebot_6.ino` defaults to `true`; setting it to `false` bypasses only the KF
@@ -433,6 +433,4 @@ pio run -e teensy41
 pio run -e teensy41 -t upload
 ```
 
-The legacy `compile` and `upload` scripts target the old Arduino build in
-`build`, whose HEX file can be stale. Use the PlatformIO upload command to
-flash `.pio/build/teensy41/firmware.hex`.
+The original Arduino build utilities are in [archive/legacy_build/](archive/legacy_build/). PlatformIO builds and uploads `.pio/build/teensy41/firmware.hex`.

@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-HEADER = ROOT / "src" / "src" / "kalman.h"
+HEADER = ROOT / "src" / "firmware" / "kalman.h"
 
 DT = 0.001
 WHEEL_DIVIDER = 10
@@ -28,7 +28,7 @@ WHEEL_DIVIDER = 10
 # State order used by the checks: [v, omega, b_a].
 V, OMEGA, BA = range(3)
 
-# DARE inputs, kept in sync with kalman_filter_tuning/solve_dare.m.
+# DARE inputs, kept in sync with src/models/kalman_filter_tuning/solve_dare.m.
 SIGMA_GYRO_DPS = 0.17
 SIGMA_ACCEL = 0.12
 SIGMA_WHEEL_V = 0.0145
@@ -79,7 +79,7 @@ def dare_gain(F, H, Q, R, it=50000, tol=1e-13):
 
 
 def expected_gains():
-    """NumPy replica of kalman_filter_tuning/solve_dare.m."""
+    """NumPy replica of src/models/kalman_filter_tuning/solve_dare.m."""
     sigma_gyro = SIGMA_GYRO_DPS * math.pi / 180.0
 
     F_t = np.array([[1.0, -DT], [0.0, 1.0]])

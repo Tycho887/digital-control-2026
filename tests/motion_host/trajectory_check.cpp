@@ -1,5 +1,5 @@
 // Build and run from the project root:
-//   c++ -std=c++14 -O2 -Isrc/src tests/motion_host/trajectory_check.cpp \
+//   c++ -std=c++14 -O2 -Isrc/firmware tests/motion_host/trajectory_check.cpp \
 //       -o /tmp/trajectory-check && /tmp/trajectory-check
 #include "trajectory.h"
 

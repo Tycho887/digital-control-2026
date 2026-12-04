@@ -1,4 +1,4 @@
-// c++ -std=c++14 -O2 -Isrc/src tests/motion_host/tuning_check.cpp -o /tmp/tuning-check
+// c++ -std=c++14 -O2 -Isrc/firmware tests/motion_host/tuning_check.cpp -o /tmp/tuning-check
 #include "tuning.h"
 #include <cassert>
 #include <cmath>

@@ -2,7 +2,7 @@
 // tests/kalman_host/test_parity.py to compare against the NumPy reference.
 //
 // Build:
-//   c++ -std=c++14 -O2 -Isrc/src tests/kalman_host/parity.cpp src/src/kalman.cpp \
+//   c++ -std=c++14 -O2 -Isrc/firmware tests/kalman_host/parity.cpp src/firmware/kalman.cpp \
 //       -o /tmp/kalman-parity
 // Run:
 //   /tmp/kalman-parity input.csv output.csv

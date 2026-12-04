@@ -1,4 +1,4 @@
-// c++ -std=c++14 -O2 -Isrc/src tests/motion_host/lecture10_check.cpp -o /tmp/lecture10-check
+// c++ -std=c++14 -O2 -Isrc/firmware tests/motion_host/lecture10_check.cpp -o /tmp/lecture10-check
 #include "trajectory.h"
 
 #include <cassert>

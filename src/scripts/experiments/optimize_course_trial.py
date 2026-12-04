@@ -19,7 +19,7 @@ def main():
     balanced, _, yaw, alpha = balanced_late_arc(exit_bearing("parallel"))
     model = json.loads((ROOT / "src/lqr_results/design.json").read_text())
     with tempfile.TemporaryDirectory() as directory:
-        binary = build_simulator(Path(directory), (ROOT / "src/src/lqr_gains.h").read_text())
+        binary = build_simulator(Path(directory), (ROOT / "src/firmware/lqr_gains.h").read_text())
         baseline = evaluate(binary, model, balanced, "smooth")
         best = None
         for accel in (.30, .40, .50):

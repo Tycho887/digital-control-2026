@@ -30,7 +30,7 @@ def main():
     model = json.loads((ROOT/"src/lqr_results/design.json").read_text())
     paths = {trim: course_path(trim) for trim in (.075, .10, .125)}
     with tempfile.TemporaryDirectory() as tmp:
-        binary = build_simulator(Path(tmp), (ROOT/"src/src/lqr_gains.h").read_text())
+        binary = build_simulator(Path(tmp), (ROOT/"src/firmware/lqr_gains.h").read_text())
 
         def trial(path, brake, preview, trim):
             verify_profile(path, 2., 8.)
@@ -62,7 +62,7 @@ def main():
         header = cpp_header(selected, "lecture10::exitTrial")
     header += cpp_header(fast, "lecture10::accelTrial")
     header += f"namespace lecture10 {{ constexpr unsigned stopTrialMs = {ms}, exitTrialMs = {best['exit_preview_ms']}; }}\n"
-    (ROOT/"src/src/stop_trial_table.h").write_text(header)
+    (ROOT/"src/firmware/stop_trial_table.h").write_text(header)
     directory = ROOT/"src/lqr_results/stop_trial"
     directory.mkdir(exist_ok=True)
     report = dict(source="closed-loop simulation, baseline wheel PI", brakes=brakes, turns=turns,

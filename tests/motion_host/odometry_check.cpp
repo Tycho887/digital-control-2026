@@ -1,4 +1,4 @@
-// c++ -std=c++14 -O2 -Isrc/src tests/motion_host/odometry_check.cpp -o /tmp/odometry-check
+// c++ -std=c++14 -O2 -Isrc/firmware tests/motion_host/odometry_check.cpp -o /tmp/odometry-check
 #include "odometry.h"
 #include <cassert>
 #include <cmath>

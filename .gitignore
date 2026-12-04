@@ -69,3 +69,18 @@ Testing/
 .cache/
 TEMP_SKAL_RYKKES_digitalcontrol.ipynb
 __pycache__/
+
+# MATLAB/Simulink and desktop metadata
+slprj/
+*.slxc
+.DS_Store
+
+# Historical build recipe kept alongside the firmware archive
+!/src/archive/legacy_build/Makefile
+
+# Local report builds and Overleaf upload
+/report/*.aux
+/report/*.out
+/report/*.toc
+/report/main.pdf
+/robot-report.zip

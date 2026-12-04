@@ -119,7 +119,7 @@ if ~isempty(route) && numel(entry)==4 && numel(exitLeg)==3
     plot(ax,finish(1),finish(2),'ks','DisplayName','Marked finish');
     plot(ax,center(1)+R,center(2),'k+','DisplayName','Farthest +x');
 end
-report.plannedXY = plannedTrack(fullfile(sourceDir,'src'),route);
+report.plannedXY = plannedTrack(fullfile(sourceDir,'firmware'),route);
 if ~isempty(report.plannedXY)
     plot(ax,report.plannedXY(:,1),report.plannedXY(:,2),'--','LineWidth',1.8,'DisplayName','Nominal route table');
 elseif startsWith(route,'smooth-')

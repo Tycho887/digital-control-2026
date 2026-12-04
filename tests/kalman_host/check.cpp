@@ -1,7 +1,7 @@
 // Host-side checks for the stationary decoupled estimator.
 //
 // Build and run from the project root:
-//   c++ -std=c++14 -O2 -Isrc/src tests/kalman_host/check.cpp src/src/kalman.cpp \
+//   c++ -std=c++14 -O2 -Isrc/firmware tests/kalman_host/check.cpp src/firmware/kalman.cpp \
 //       -o /tmp/kalman-check
 #include "kalman.h"
 

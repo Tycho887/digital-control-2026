@@ -12,8 +12,8 @@ Hardware used by the filter:
 
 The AK8963 magnetometer is broken/unresponsive and is **not** used. It remains
 a raw diagnostic sensor only. The authoritative implementation reference is
-`src/src/KF_specification.md`; the gain generator is
-`kalman_filter_tuning/solve_dare.m`.
+`documentation/design/KF_specification.md`; the gain generator is
+`src/models/kalman_filter_tuning/solve_dare.m`.
 
 ---
 

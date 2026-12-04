@@ -24,13 +24,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PARAM = ROOT / "Motor_model_param.m"
-CONVERSION = ROOT / "heading_conversion.m"
-FIRMWARE = ROOT / "src" / "src" / "basebot_6.ino"
-TUNING = ROOT / "src" / "src" / "tuning.h"
-UIMU = ROOT / "src" / "src" / "uimu2.cpp"
-MOTOR_CSV = ROOT / "week06" / "basebot_motor_parameters.csv"
-ROBOT_DEFAULTS = ROOT / "week06" / "robot_model_defaults.m"
+PARAM = ROOT / "src" / "models" / "Motor_model_param.m"
+CONVERSION = ROOT / "src" / "models" / "heading_conversion.m"
+FIRMWARE = ROOT / "src" / "firmware" / "basebot_6.ino"
+TUNING = ROOT / "src" / "firmware" / "tuning.h"
+UIMU = ROOT / "src" / "firmware" / "uimu2.cpp"
+MOTOR_CSV = ROOT / "weekly_exercises" / "week06" / "basebot_motor_parameters.csv"
+ROBOT_DEFAULTS = ROOT / "weekly_exercises" / "week06" / "robot_model_defaults.m"
 
 TOL = 1e-6
 
@@ -113,7 +113,7 @@ def check_geometry(firmware_text, param_text):
     if different:
         print("WARNING: firmware geometry differs from Motor_model_param.m "
               "and/or week06. Confirm the physical values before changing the "
-              "KF gains; see src/src/controller_specification.md section 5.")
+              "KF gains; see documentation/design/controller_specification.md section 5.")
 
 
 def check_vector(name, expected, actual, failures):

@@ -6,7 +6,7 @@ Run with the host venv Python:
     tests/kalman_host/.venv/bin/python tests/kalman_host/test_parity.py
 
 The script builds ``tests/kalman_host/parity.cpp`` together with
-``src/src/kalman.cpp`` and runs it on a deterministic 3000-step scenario.
+``src/firmware/kalman.cpp`` and runs it on a deterministic 3000-step scenario.
 """
 
 import csv
@@ -34,7 +34,7 @@ INNOV_NAMES = ["innov_gyro", "innov_wheel_v", "innov_wheel_omega"]
 
 
 class StaticKF:
-    """NumPy reference matching src/src/kalman.cpp."""
+    """NumPy reference matching src/firmware/kalman.cpp."""
 
     def __init__(self, gains):
         self.g = gains
@@ -149,9 +149,9 @@ def main():
     gains = load_gains()
     exe = Path(tempfile.gettempdir()) / "kalman-parity-static"
     build = subprocess.run(
-        ["c++", "-std=c++14", "-O2", f"-I{ROOT / 'src' / 'src'}",
+        ["c++", "-std=c++14", "-O2", f"-I{ROOT / 'src' / 'firmware'}",
          str(ROOT / "tests" / "kalman_host" / "parity.cpp"),
-         str(ROOT / "src" / "src" / "kalman.cpp"), "-o", str(exe)],
+         str(ROOT / "src" / "firmware" / "kalman.cpp"), "-o", str(exe)],
         capture_output=True, text=True)
     if build.returncode != 0:
         print(build.stderr)

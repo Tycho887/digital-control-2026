@@ -1,0 +1,40 @@
+\section{Experiments and results}
+
+Use the two restored-gain runs below to establish repeatability before
+discussing a change. The capture IDs are the timestamp portion of the
+monitor filenames. Phase~26 is the moving exit turn. The handoff angle is
+the clockwise rotation still needed at the start of the return straight.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}Xrr@{}}
+\hline
+Measurement & \texttt{261201-125118} & \texttt{261201-125329} \\
+\hline
+Firmware & \multicolumn{2}{c}{\texttt{floor-route-v11}} \\
+Outer controller & \multicolumn{2}{c}{\texttt{lqr-f3a3c797cf}} \\
+Route (0.80\,m/s circle) & \multicolumn{2}{c}{\texttt{smooth-b3cfde3857}} \\
+Wheel PI \(K_p\) (left, right) & \multicolumn{2}{c}{0.050,\ 0.040} \\
+Wheel PI \(K_i\) (both) & \multicolumn{2}{c}{0.100} \\
+Elapsed time \(T\) (s) & 9.887 & 9.882 \\
+Peak marking error \(E\), onboard (cm) & 3.61 & 3.70 \\
+Phase 26 right-wheel RMS error (motor rad/s) & 15.32 & 15.88 \\
+Heading error at handoff, onboard & \(5.51^\circ\) & \(5.94^\circ\) \\
+Independent floor measurement & \multicolumn{2}{c}{Unrecorded} \\
+\hline
+\end{tabularx}
+\end{center}
+
+For the gain trial, state the hypothesis and the keep-or-revert rule. Compare
+the same phase across repeat runs and report the spread within each setting.
+Compare simulation predictions with floor results in a separate table and
+label the position source used for every error metric.
+
+\begin{evidence}{Trial evidence}
+The restored-gain table and plot are tracked in
+\path{documentation/experiments/LQR.md} and
+\path{src/logs/261201-restored-gains-exit-preview.png}. Elapsed time and
+full-course peak error above come from the headers of the two December~1
+raw logs, held locally in \path{src/logs/}. For a raw capture available in a
+fresh checkout, see \path{src/logs/device-monitor-261125-114217.log}.
+\end{evidence}

@@ -111,7 +111,7 @@ class FloorTrial(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             binary = work/"trial"
-            subprocess.run(["c++","-std=c++17","-I",str(ROOT/"src/src"),
+            subprocess.run(["c++","-std=c++17","-I",str(ROOT/"src/firmware"),
                             str(ROOT/"tests/motion_host/floor_trial_check.cpp"),"-o",str(binary)],check=True)
             records = []
             for j,radius in enumerate((0,.5,-.5,.21,-.21)):

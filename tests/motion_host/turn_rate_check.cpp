@@ -1,4 +1,4 @@
-// c++ -std=c++14 -O2 -Isrc/src tests/motion_host/turn_rate_check.cpp -o /tmp/turn-rate-check
+// c++ -std=c++14 -O2 -Isrc/firmware tests/motion_host/turn_rate_check.cpp -o /tmp/turn-rate-check
 #include "turn_rate_calibration.h"
 #include <cassert>
 #include <climits>

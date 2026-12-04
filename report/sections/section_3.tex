@@ -1,0 +1,18 @@
+\section{State estimation and calibration}
+
+Draw one estimator update. Show how forward acceleration predicts speed,
+how wheel speed corrects both speed and accelerometer bias, and how gyro
+and differential wheel measurements update yaw rate. Identify which
+estimated rates feed the controller and how heading and position are
+integrated for the course plot.
+
+Explain how stationary calibration and the steady-state Kalman gains
+address different error sources. Choose one turn-rate calibration capture,
+identify the sensors being compared, and discuss what an independently
+measured turn angle would add.
+
+\begin{evidence}{Estimator evidence}
+Use \path{src/firmware/kalman.cpp} for the update equations,
+\path{src/models/kalman_filter_tuning/solve_dare.m} for gain design, and
+\path{documentation/experiments/turn_rate_calibration.md} for the floor procedure.
+\end{evidence}

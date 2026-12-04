@@ -3,7 +3,7 @@
 
 Handles `cal mag`, `cal noise`, `cal track`, `cal yaw` and `cal upside`. The firmware
 prints a `% CAL <mode>` line followed by the column header and rows documented
-in `printCalLog()` (src/src/basebot_6.ino). With no log argument the newest
+in `printCalLog()` (src/firmware/basebot_6.ino). With no log argument the newest
 file in ../logs is used.
 
 Examples:
@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 
 # Geometry and assumed sensor noise (keep in sync with
-# kalman_filter_tuning/solve_dare.m and the gain bank in kalman.h).
+# src/models/kalman_filter_tuning/solve_dare.m and the gain bank in kalman.h).
 GEAR = 9.6
 WHEEL_RADIUS = 0.0315
 WHEEL_BASE = 0.14

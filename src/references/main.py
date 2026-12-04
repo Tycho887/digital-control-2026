@@ -3,7 +3,7 @@
 State: x = [s, theta, v, omega, b_a, b_g, b_m]
 
 The firmware now uses the stationary decoupled estimator in
-``src/src/kalman.{h,cpp}``: state [v, omega, b_a], constant gains, and no
+``src/firmware/kalman.{h,cpp}``: state [v, omega, b_a], constant gains, and no
 covariance propagation.  Heading and distance are integrated outside the
 filter; the magnetometer is not fused.  The matching reference and parity
 check live in ``tests/kalman_host/verify_gains.py`` and

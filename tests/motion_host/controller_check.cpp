@@ -1,7 +1,7 @@
 // Host-side checks for the incremental PID used by the wheel and outer loops.
 //
 // Build and run from the project root:
-//   c++ -std=c++14 -O2 -Isrc/src tests/motion_host/controller_check.cpp \
+//   c++ -std=c++14 -O2 -Isrc/firmware tests/motion_host/controller_check.cpp \
 //       -o /tmp/controller-check
 #include "pid.h"
 
