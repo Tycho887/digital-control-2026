@@ -2,13 +2,7 @@
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage[margin=20mm]{geometry}
-\usepackage[hyphens,obeyspaces]{url}
-\usepackage{tabularx}
-
-% Repository paths below each section are writing references for the team.
-\newenvironment{evidence}[1]
-  {\par\smallskip\small\noindent\textbf{#1}\enspace\ignorespaces}
-  {\par}
+\usepackage[hidelinks]{hyperref}
 
 \title{Digital Control of a Differential-Drive Robot}
 \author{Digital Control 2026} % Replace with the team members' names.
@@ -17,9 +11,7 @@
 \begin{document}
 \maketitle
 \raggedright
-\section*{Preface}
-Name each group member and identify their engineering work and the sections
-they wrote or co-wrote, as requested in the Lecture~10 project brief.
+% Add a preface with each group member's engineering and writing contributions.
 
 \input{sections/section_1}
 \input{sections/section_2}
@@ -27,4 +19,15 @@ they wrote or co-wrote, as requested in the Lecture~10 project brief.
 \input{sections/section_4}
 \input{sections/section_5}
 \input{sections/section_6}
+
+\begin{thebibliography}{9}
+\bibitem{pid-design}
+Wheel and heading controller design.
+\href{https://github.com/Tycho887/digital-control-2026/tree/second-order-control}{second-order-control}
+and \href{https://github.com/Tycho887/digital-control-2026/tree/Heading}{Heading} branches.
+\bibitem{pid-trials}
+\href{https://github.com/Tycho887/digital-control-2026/blob/PID-attempt/tuning.md}{Out-and-back tuning and floor measurements, PID-attempt branch.}
+\bibitem{lqr-trials}
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/experiments/LQR.md}{LQR design, trajectory selection and marked-course trials.}
+\end{thebibliography}
 \end{document}

@@ -1,20 +1,8 @@
-\section{Robot and plant model}
+\section{Motor modelling and controller tuning}
 
-Trace a motor voltage command through the gearbox and wheel to chassis
-speed and yaw rate. On the same diagram, place the motor encoders, IMU and
-Teensy 4.1. Label the units at the motor shaft and at the wheel so that the
-gear ratio can be checked.
-
-Use one measured voltage step to explain how the team estimated motor
-parameters. Compare the left and right entries in the identification table.
-Show which parameters and sample period went into the wheel-controller
-model, then record the wheel radius and gear ratio used by the firmware for
-the reported run.
-
-\begin{evidence}{Model evidence}
-Start with \path{weekly_exercises/week06/basebot_motor_parameters.csv}
-and its identification script \path{weekly_exercises/week06/analysis.m}.
-The final project model and coefficients are in
-\path{src/models/Simulink_Motor_model_working.slx} and
-\path{src/models/Motor_model_param.m}.
-\end{evidence}
+Measured responses to voltage steps provided separate motor models for the
+left and right wheels. For both control structures, Simulink was used to fit
+the initial proportional--integral (PI) coefficients from the simulated
+wheel-speed responses. In the same workflow, Tustin's method converted the
+continuous-time PI controllers into constant-coefficient difference equations
+(CCDEs) for execution at the wheel-controller sampling rate~\cite{pid-design}.

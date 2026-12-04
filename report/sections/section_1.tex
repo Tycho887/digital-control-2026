@@ -1,16 +1,7 @@
-\section{Project goals and marked course}
+\section{Project objective}
 
-Sketch the course in the starting frame. Mark the 1.00\,m entry straight,
-the 0.50\,m circle radius, and the 1.50\,m parallel return. Show where the
-robot starts and where its axle midpoint should come to rest.
-
-Define the score \(S=T+E\) for a completed run. \(T\) is elapsed time in
-seconds through the stop capture. \(E\) is the greatest distance in
-centimetres from the axle midpoint to the nearest point on the tape marking
-over the full run. Use the entry turn to explain why a faster path can earn
-a worse score. Identify how a physical observer could measure \(E\).
-
-\begin{evidence}{Course evidence}
-Use the marking in \path{documentation/lectures/Lecture 10.pdf} and the
-implemented distance calculation in \path{src/firmware/lecture10_score.h}.
-\end{evidence}
+Two control structures were evaluated on a differential-drive robot. An
+out-and-back maneuver tested the four-loop PID design. The final marked course
+comprised a 1.00\,m entry straight, a circular arc of 0.50\,m radius and a
+1.50\,m parallel return straight. The score added elapsed time in seconds to
+the maximum distance in centimetres from the axle midpoint to the marking.

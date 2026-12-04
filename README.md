@@ -4,7 +4,7 @@ We built and tested a digital controller for a Teensy 4.1 differential-drive rob
 
 ## Write the report
 
-Edit the six numbered files under `report/sections/`. They cover the course, plant model, state estimation, control design, experiments and conclusions. Each section includes writing prompts and paths to project evidence. Set the title and authors in the main document, then fill in the preface with each member’s engineering and writing contributions. [Report entry point](report/main.tex) · [Sections](report/sections/)
+The six sections cover the course, motor modelling, state estimation, the PID and LQR control structures, floor trials and results. The references link to the controller branches and trial records. Before submission, add the authors and a preface describing each member’s engineering and writing contributions. [Report entry point](report/main.tex) · [Sections](report/sections/)
 
 To import into Overleaf, run this command from the repository root, then choose **New Project → Upload Project**, select `robot-report.zip`, and open `main.tex` with the **pdfLaTeX** compiler.
 
@@ -12,7 +12,7 @@ To import into Overleaf, run this command from the repository root, then choose 
 (cd report && zip -r -FS ../robot-report.zip main.tex sections)
 ```
 
-The outline compiles using those files alone. When you add figures or a bibliography, put them inside `report/` and include them in the ZIP command.
+The draft compiles from the files in the archive.
 
 ## Build the firmware
 

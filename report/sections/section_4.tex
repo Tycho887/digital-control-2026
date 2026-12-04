@@ -1,20 +1,19 @@
 \section{Control and trajectory design}
 
-Trace the earlier out-and-back controller from heading error through yaw
-rate to the wheel PI loops. Then draw the Lecture~10 controller at its two
-sample rates. The 100\,Hz LQR generates body commands and the 1\,kHz wheel
-PIs generate motor voltages. Use \path{src/models/heading_conversion.m}
-to connect Tustin discretization of the heading controller to its recursive
-implementation. Explain how the wheel PI handles voltage saturation.
+The PID-only structure used four controllers in a cascade. The heading
+controller set the desired yaw rate, and the yaw-rate controller corrected the
+requested speed difference between the wheels. Separate left- and right-wheel
+PI controllers adjusted motor voltage to track each wheel-speed
+reference~\cite{pid-design,pid-trials}.
 
-Follow the generation of the 0.75\,m/s circle route. Explain how the entry
-and exit blends connect the straights to the circle, how the speed profile
-is constrained, and how encoder travel selects a reference from the deployed
-table. Compare the simulated time and peak error for two exit blends and
-explain the choice using the course score.
+The second structure retained the wheel PI controllers and replaced the two
+outer loops with a linear quadratic regulator (LQR). At 100\,Hz, the LQR used
+forward-speed, yaw-rate and heading errors to update the forward-speed and
+turn-rate commands. The wheel controllers tracked the resulting references
+at 1\,kHz.
 
-\begin{evidence}{Controller and route evidence}
-Use \path{src/firmware/tuning.h}, \path{src/firmware/balanced280_gains.h}
-and \path{src/firmware/circle_cruise_route_table.h}. The baseline and
-exit-blend search commands are in \path{src/README.md}.
-\end{evidence}
+Python tools fitted a model of the robot's forward-speed and yaw-rate responses
+to recorded runs and evaluated the fit on a separate run. The model was used
+to calculate LQR gains and compare speed profiles and curved transitions
+between the straights and the circle. The simulated course score determined
+the ranking of candidate trajectories~\cite{lqr-trials}.
