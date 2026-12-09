@@ -1,19 +1,44 @@
-\section{Control and trajectory design}
+\section{Hardware limitations and overall assessment}
 
-The PID-only structure used four controllers in a cascade. The heading
-controller set the desired yaw rate, and the yaw-rate controller corrected the
-requested speed difference between the wheels. Separate left- and right-wheel
-PI controllers adjusted motor voltage to track each wheel-speed
-reference~\cite{pid-design,pid-trials}.
+\subsection{Encoder noise and alpha--beta filtering}
 
-The second structure retained the wheel PI controllers and replaced the two
-outer loops with a linear quadratic regulator (LQR). At 100\,Hz, the LQR used
-forward-speed, yaw-rate and heading errors to update the forward-speed and
-turn-rate commands. The wheel controllers tracked the resulting references
-at 1\,kHz.
+The 48-count-per-revolution quadrature encoders made differentiated wheel speed
+sensitive to individual count changes and timing jitter. A separate
+alpha--beta filter therefore smoothed each wheel's position and velocity before
+the 1 kHz PI update. For encoder position $p_k$, predicted position
+$p_k^-$, and innovation $r_k$, the implemented equations are
+\begin{align}
+p_k^-&=p_{k-1}+v_{k-1}T_s, & r_k&=p_{k,\mathrm{meas}}-p_k^-, \nonumber\\
+p_k&=p_k^-+\alpha r_k, & v_k&=v_{k-1}+\frac{\beta}{T_s}r_k.
+\end{align}
+The deployed left pair $(\alpha,\beta)=(0.50,0.10)$ and right pair
+$(0.80,0.15)$ were retained from the tuning record. In particular, reducing the
+right $\beta$ from 0.20 to 0.15 reduced sensitivity to individual count changes
+while repeated runs still met the heading and corner-travel
+targets~\cite{pid-trials}.
 
-Python tools fitted a model of the robot's forward-speed and yaw-rate responses
-to recorded runs and evaluated the fit on a separate run. The model was used
-to calculate LQR gains and compare speed profiles and curved transitions
-between the straights and the circle. The simulated course score determined
-the ranking of candidate trajectories~\cite{lqr-trials}.
+These filters reduced measurement noise but introduced two additional tuning
+degrees of freedom per wheel. Larger corrections track count changes quickly but
+pass more noise to the PI; heavier smoothing reduces command variation at the
+cost of phase lag. Because steering depends on the difference between two wheel
+responses, unequal filtering can also affect yaw. Encoder filtering is therefore
+part of the closed-loop design, not merely a display or logging operation.
+
+\subsection{Unavailable absolute heading}
+
+The AK8963 magnetometer was non-functional: both 14 November calibration
+captures produced zero valid magnetic headings. It was consequently excluded
+from the estimator: no magnetic state, measurement row, or gain was used. Raw
+magnetometer fields remained diagnostic only~\cite{kf-design}. Without an
+absolute-yaw measurement, no higher-order absolute-heading correction was
+possible. Gyro and wheel corrections can stabilize yaw \emph{rate}, but heading
+still comes from integration, so residual scale error, bias, and slip accumulate
+in heading and then in position.
+
+Overall, independently identified wheel models and cascaded linear controllers
+provided a practical implementation path from experiment to CCDE. LQR and route
+optimization improved the available design framework but also exposed model,
+estimation, and hardware interactions. The repeat route results demonstrate
+consistent onboard-scored performance; the remaining limitations are the lack of
+independent full-course tracking measurements, simplified wheel/chassis models,
+and uncorrected absolute-heading drift.

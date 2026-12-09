@@ -1,8 +1,79 @@
-\section{Motor modelling and controller tuning}
+\section{Classical PID differential steering}
 
-Measured responses to voltage steps provided separate motor models for the
-left and right wheels. For both control structures, Simulink was used to fit
-the initial proportional--integral (PI) coefficients from the simulated
-wheel-speed responses. In the same workflow, Tustin's method converted the
-continuous-time PI controllers into constant-coefficient difference equations
-(CCDEs) for execution at the wheel-controller sampling rate~\cite{pid-design}.
+The first chassis-level approach used classical forward-velocity and yaw-rate
+controllers around the two already tuned wheel loops. Each outer controller
+added a bounded correction to its feedforward reference. The resulting body
+commands $(v_c,\omega_c)$ were converted to wheel-speed references by the
+differential-drive mixer
+\begin{equation}
+\omega_{m,L}^*=\frac{G}{r_w}\left(v_c-\frac{b}{2}\omega_c\right),\qquad
+\omega_{m,R}^*=\frac{G}{r_w}\left(v_c+\frac{b}{2}\omega_c\right),
+\label{eq:mixer}
+\end{equation}
+where $b=0.14$ m is the wheelbase. Figure~\ref{fig:pid-architecture} makes the
+two feedback paths and the shared inner loops explicit.
+
+\begin{figure}[!htb]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[node distance=7mm]
+\node (vref) {$v^*$};
+\node[block,right=of vref] (vpi) {Forward-speed PI\\feedforward $+$ trim};
+\node[below=12mm of vref] (wref) {$\omega^*$};
+\node[block,right=of wref] (wpi) {Yaw-rate PI\\feedforward $+$ trim};
+\node[block,right=14mm of $(vpi)!0.5!(wpi)$] (mixer) {Differential-drive\\mixer, Eq.~\eqref{eq:mixer}};
+\node[block,right=of mixer] (wheels) {Left/right wheel PIs\\and DC motors, 1 kHz};
+\node[block,right=of wheels] (robot) {Robot motion};
+\node[block,below=10mm of mixer] (kf) {Kalman filter and odometry};
+\draw[flow] (vref)--(vpi);
+\draw[flow] (wref)--(wpi);
+\draw[flow] (vpi.east) -- ++(5mm,0) |- (mixer.170);
+\draw[flow] (wpi.east) -- ++(5mm,0) |- (mixer.190);
+\draw[flow] (mixer)--(wheels);
+\draw[flow] (wheels)--(robot);
+\draw[feedback] (robot.south) |- ++(0,-19mm) -| (kf.east);
+\draw[feedback] (kf.west) -| (vpi.south);
+\draw[feedback] (kf.west) -| (wpi.south);
+\end{tikzpicture}}
+\caption{Initial classical differential-steering architecture. Estimated forward
+speed and yaw rate close the outer loops; Equation~\eqref{eq:mixer} distributes
+their commands to the shared wheel controllers.}
+\label{fig:pid-architecture}
+\end{figure}
+
+Tuning proceeded from the inside out. With the outer corrections disabled,
+independent wheel steps established the inner-loop baseline. Forward-speed steps
+were then used for the velocity loop, followed by alternating positive and
+negative yaw-rate steps with forward reference zero. Rise time, overshoot,
+plateau error, command variation, and saturation were compared for the same
+maneuver. Only one gain was changed at a time, and a change was retained only
+when repeated runs improved the target response without excessive lag or control
+variation~\cite{pid-trials}.
+
+On the robot, the yaw-rate loop was noticeably less robust than the
+forward-speed loop. Our working explanation is the mismatch between the
+identified/model wheel parameters and those effective on the floor. For example,
+the early model used $G=9.68$ and $r_w=30.0$ mm, whereas the deployed conversion
+used 9.6 and 31.5 mm. Unequal wheel responses disturb differential steering
+immediately, while their common-mode effect on forward speed is easier to
+correct. Rapid steering updates make the associated phase and tracking errors
+especially important. This is a hypothesis, not a complete causal isolation:
+encoder-filter delay, gyro availability, and wheel slip can produce similar
+behavior.
+
+The implemented tuning record used a yaw-rate PI with $K_p=2.5$ and
+$K_i=12.5$. Equation~\eqref{eq:tustin-pi} therefore gives $b_0=2.50625$ and
+$b_1=-2.49375$. A later classical variant removed the outer
+forward-speed PI, rate-limited the forward reference directly, and added a
+heading lead--lag correction before the yaw-rate loop. These configurations must
+therefore not be treated as interchangeable when interpreting a capture.
+
+A concrete refinement was the pivot-reference ramp. A step into a four-second
+turn produced $7.47^\circ$ peak estimated heading overshoot. Ramping the first
+and last 0.5 s, while adjusting peak rate to preserve the $180^\circ$ command,
+reduced this to $1.13$--$1.44^\circ$ in repeated trials. The change was kept
+because the same maneuver improved without altering the wheel gains. In the
+resulting out-and-back test, the physical return error was approximately
+1--2 cm by visual wheel-mark comparison; the two onboard estimates were 3.1 and
+2.5 cm, illustrating why the two measurement types are reported
+separately~\cite{pid-trials}.

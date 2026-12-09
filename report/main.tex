@@ -1,33 +1,82 @@
-\documentclass[11pt,a4paper]{article}
+\documentclass[10pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
-\usepackage[margin=20mm]{geometry}
+\usepackage[margin=18mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
 \usepackage[hidelinks]{hyperref}
+
+\captionsetup{font=footnotesize,skip=3pt}
+\setlength{\textfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\setlength{\abovedisplayskip}{4pt plus 2pt minus 2pt}
+\setlength{\belowdisplayskip}{4pt plus 2pt minus 2pt}
+\tikzset{
+  block/.style={draw,rectangle,align=center,minimum height=8mm,minimum width=19mm,font=\small},
+  sum/.style={draw,circle,minimum size=5mm,inner sep=0pt,font=\footnotesize},
+  flow/.style={-{Latex[length=2mm]},thick},
+  feedback/.style={flow,densely dashed}
+}
 
 \title{Digital Control of a Differential-Drive Robot}
 \author{Digital Control 2026} % Replace with the team members' names.
 \date{Autumn 2026}
 
 \begin{document}
-\maketitle
-\raggedright
+{\centering\LARGE Digital Control of a Differential-Drive Robot\par}
+\vspace{2mm}
+{\centering Digital Control 2026\quad--\quad Autumn 2026\par}
+\vspace{4mm}
 % Add a preface with each group member's engineering and writing contributions.
+
+\noindent
+This report describes the modelling, implementation, and testing of a
+Teensy-controlled differential-drive robot. The final task was to follow two
+straights and a circular arc quickly while minimizing the maximum distance of
+the axle midpoint from the marking. The score $T+E$ adds completion time in
+seconds to peak distance in centimetres. The design proceeded from the inner
+wheel loops to classical chassis control and finally to trajectory optimization
+with linear quadratic regulation.
 
 \input{sections/section_1}
 \input{sections/section_2}
 \input{sections/section_3}
 \input{sections/section_4}
-\input{sections/section_5}
-\input{sections/section_6}
 
 \begin{thebibliography}{9}
-\bibitem{pid-design}
-Wheel and heading controller design.
-\href{https://github.com/Tycho887/digital-control-2026/tree/second-order-control}{second-order-control}
-and \href{https://github.com/Tycho887/digital-control-2026/tree/Heading}{Heading} branches.
+\footnotesize
+\setlength{\itemsep}{0pt}
+\setlength{\parsep}{0pt}
+\bibitem{lecture10}
+X.~Zhang, J.~C.~Andersen, and H.~H.~Niemann,
+\emph{34765 Digital Control: Lecture 10}, DTU Electro, especially slides 8 and
+11--13 on cascaded robot control, Simulink/Tustin design, and difference-equation
+implementation.
+
+\bibitem{motor-design}
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/weekly_exercises/week06/analysis.m}{Motor step-response identification},
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/weekly_exercises/week06/basebot_motor_parameters.csv}{identified left/right parameters}, and
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/weekly_exercises/week07/PID_tune_v4.m}{voltage-limited controller tuning};
+project repository.
+
 \bibitem{pid-trials}
-\href{https://github.com/Tycho887/digital-control-2026/blob/PID-attempt/tuning.md}{Out-and-back tuning and floor measurements, PID-attempt branch.}
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/design/cascaded_pid_and_kalman_filter_implementation_guide.md}{Cascaded differential-drive control guide},
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/experiments/turn_rate_calibration.md}{wheel/yaw tuning sequence}, and
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/experiments/out_and_back.md}{out-and-back tuning record};
+deployed coefficients in \texttt{src/firmware/tuning.h}.
+
+\bibitem{kf-design}
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/src/models/kalman_filter_tuning/solve_dare.m}{Steady-state multi-rate DARE solver}
+and generated \texttt{dare\_gains.h}; noise definitions and estimator structure in
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/design/sensor_fusion_kalman_design.md}{the sensor-fusion design record}.
+
 \bibitem{lqr-trials}
-\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/experiments/LQR.md}{LQR design, trajectory selection and marked-course trials.}
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/experiments/LQR.md}{LQR identification, trajectory optimization, and floor trials};
+numerical design in \texttt{src/lqr\_results/design.json} and run measurements in
+the cited \texttt{src/logs/device-monitor-*.log} capture headers.
 \end{thebibliography}
 \end{document}
