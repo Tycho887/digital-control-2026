@@ -2,123 +2,85 @@
 
 \subsection{Separate left and right motor models}
 
-Each motor was identified independently from a logged 6 V voltage pulse. The
-selected 0.020--0.500 s interval of the identification capture used 12 ms
-baseline and steady-state averaging windows.
-Requested voltage, calibrated current, and encoder-derived motor-shaft speed
-provided the three required responses. Resistance and electrical time constant
-came from the initial current rise; back-EMF and damping came from the final
-plateau~\cite{motor-design}:
-\begin{align}
-R_i &= \frac{|\Delta U|}{\Delta I_{\mathrm{peak}}}, &
-L_i &= R_i\tau_i, & \Delta i(\tau_i)&=0.632\,\Delta I_{\mathrm{peak}},
-\nonumber\\
-K_{b,i} &= \left|\frac{U_{\mathrm{ss}}-R_iI_{\mathrm{ss}}}
-{\Omega_{\mathrm{ss}}}\right|, &
-K_{t,i}&=K_{b,i}, &
-D_i &= \left|\frac{K_{t,i}I_{\mathrm{ss}}}{\Omega_{\mathrm{ss}}}\right|.
-\end{align}
-Here $K_t=K_b$ uses consistent SI units. The inertia was not fitted from the
-noisy current transient; it was calculated as
+For each motor, we logged requested voltage, calibrated current, and
+encoder-derived shaft speed during a 6 V pulse (0.020--0.500 s). We averaged
+12 ms windows before the step and at the final plateau. The current rise gives $R_i$ and
+$L_i$ for wheel $i\in\{L,R\}$, with $\tau_i$ measured at 63.2\% of peak current
+change. The plateau gives back-EMF and damping~\cite{motor-design}.
 \begin{equation}
-J=J_{\mathrm{core}}+\frac{m}{2}\left(\frac{r_w}{G}\right)^2,
+R_i=\frac{|\Delta U|}{\Delta I_{\rm peak}},\quad L_i=R_i\tau_i,\qquad
+K_{b,i}=\left|\frac{U_{\rm ss}-R_i I_{\rm ss}}{\Omega_{\rm ss}}\right|,
+\quad K_{t,i}=K_{b,i}\ \text{(SI)},\quad
+D_i=\left|\frac{K_{t,i} I_{\rm ss}}{\Omega_{\rm ss}}\right|.
 \end{equation}
-using one motor core and half the 0.927 kg robot mass reflected through the
-wheel radius $r_w=0.030$ m and model gear ratio $G=9.68$. The resulting
-voltage-to-speed plant for wheel $i\in\{L,R\}$ is
+Each motor carries half the robot mass ($m=0.927$ kg) through the wheel
+($r_w=0.030$ m) and gearbox ($G=9.68$). Both voltage-to-speed plants use the
+resulting shaft inertia $J=5.46186\times10^{-6}\,\mathrm{kg\,m^2}$.
 \begin{equation}
+J=J_{\rm core}+\frac{m}{2}\left(\frac{r_w}{G}\right)^2,\qquad
 G_i(s)=\frac{\Omega_{m,i}(s)}{U_i(s)}
 =\frac{K_{t,i}}{(L_is+R_i)(Js+D_i)+K_{t,i}K_{b,i}}.
 \label{eq:motor}
 \end{equation}
+Terminal voltage was unmeasured, and the roughly 1 ms current sampling barely
+resolves the electrical time constant. Both limit the accuracy of the fitted coefficients.
 
-\begin{table}[!htb]
+\subsection{Simulink tuning and firmware implementation}
+
+The Simulink model includes the zero-order hold, voltage limit, encoder
+conversion, and a one-sample feedback delay (Figure~\ref{fig:wheel-loop}).
+For each plant, \texttt{pidtune} swept crossover from 25 to 150 rad/s with a
+$65^\circ$ phase-margin target. We selected the fastest candidate whose initial
+voltage request satisfied $b_0 e_{\max}\leq 0.99(9\,\mathrm{V})$~\cite{motor-design}.
+
+\begin{figure}[htbp]
 \centering
-\footnotesize
-\caption{Step-identified motor coefficients used in Equation~\eqref{eq:motor}.
-The two inertia estimates are equal because the same reflected load was
-assigned to each wheel~\cite{motor-design}.}
-\begin{tabular}{@{}lrr@{}}
-\toprule
-Coefficient & Left & Right \\
-\midrule
-$R$ ($\Omega$) & 6.41140 & 2.86396 \\
-$L$ (mH) & 7.68482 & 3.32761 \\
-$K_t=K_b$ (SI) & 0.0102936 & 0.00798363 \\
-$D$ (N\,m\,s/rad) & $6.5240\times10^{-7}$ & $3.3790\times10^{-6}$ \\
-$J$ (kg\,m$^2$) & $5.46186\times10^{-6}$ & $5.46186\times10^{-6}$ \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-These are experimental estimates, not exact terminal parameters. In particular,
-the voltage log contains driver requests rather than measured terminal voltage,
-and the approximately 1 ms current sampling poorly resolves the electrical time
-constant. These limitations motivate later closed-loop floor validation.
-
-\subsection{Simulink tuning and CCDE implementation}
-
-For each motor, Equation~\eqref{eq:motor} was placed in the unity-feedback
-Simulink structure in Figure~\ref{fig:wheel-loop}. The model included the
-zero-order hold, one-sample feedback delay, encoder conversion, and voltage
-saturation. The tuning scripts used \texttt{pidtune} with a 65$^\circ$ phase-margin
-target and swept requested crossover frequencies from 25 to 150 rad/s. The
-fastest candidate was accepted only while its predicted initial request satisfied
-$b_0e_{\max}\leq0.99(9\,\mathrm{V})$. Thus, ``optimal'' here means the best
-candidate under these simulation constraints, not a global optimum for the
-physical robot~\cite{motor-design}.
-
-\begin{figure}[!htb]
-\centering
-\resizebox{0.94\textwidth}{!}{%
-\begin{tikzpicture}[node distance=7mm]
+\begin{tikzpicture}[diagram]
 \node (ref) {$\omega_{m,i}^*$};
 \node[sum,right=of ref] (sum) {$\Sigma$};
 \node[block,right=of sum] (pi) {Discrete PI\\$C_i(z)$, 1 kHz};
-\node[block,right=of pi] (drive) {ZOH and\\$\pm9$ V limit};
+\node[block,right=of pi] (drive) {Zero-order hold\\and $\pm9$ V limit};
 \node[block,right=of drive] (motor) {DC motor\\$G_i(s)$};
-\node[right=of motor] (out) {$\omega_{m,i}$};
-\node[block,below=8mm of $(pi)!0.5!(drive)$] (encoder) {Encoder and\\$\alpha$--$\beta$ filter};
-\draw[flow] (ref)--(sum);
-\draw[flow] (sum)--(pi);
-\draw[flow] (pi)--(drive);
-\draw[flow] (drive)--(motor);
-\draw[flow] (motor)--(out);
-\draw[feedback] (motor.east) |- (encoder.east);
+\node[right=12mm of motor] (out) {$\omega_{m,i}$};
+\node[block,below=4mm of drive] (encoder) {Encoder and $\alpha$--$\beta$ filter};
+\draw[flow] (ref) -- (sum);
+\draw[flow] (sum) -- (pi);
+\draw[flow] (pi) -- (drive);
+\draw[flow] (drive) -- (motor);
+\draw[flow] (motor) -- coordinate[midway] (tap) (out);
+\node[junction] at (tap) {};
+\draw[feedback] (tap) |- (encoder.east);
 \draw[feedback] (encoder.west) -| (sum.south);
-\node[font=\footnotesize] at ($(sum.south west)+(0.8mm,0.8mm)$) {$-$};
-\end{tikzpicture}}
-\caption{Identical control structure for the left and right motors; their
-identified plants, PI gains, and encoder-filter parameters remain separate.}
+\node[below left=0.2mm and 0.3mm of sum.south,inner sep=0.5pt] {$-$};
+\end{tikzpicture}
+\caption{Wheel-speed loop. The PI uses the filtered encoder speed as negative feedback.}
 \label{fig:wheel-loop}
 \end{figure}
 
-The continuous PI controller is $C_i(s)=K_{p,i}+K_{i}/s$. Following the course
-design procedure, Tustin's transformation at $T_s=1$ ms converts it to a
-constant-coefficient difference equation (CCDE) for the
-firmware~\cite{lecture10}:
+Tustin discretization of $C(s)=K_p+K_i/s$ at $T_s=1$ ms gives the
+firmware's constant-coefficient difference equation~\cite{lecture10},
 \begin{equation}
 u[k]=u[k-1]+b_0e[k]+b_1e[k-1],\qquad
 b_0=K_p+\frac{K_iT_s}{2},\quad b_1=-K_p+\frac{K_iT_s}{2}.
 \label{eq:tustin-pi}
 \end{equation}
-The deployed values in Table~\ref{tab:wheel-pi} follow directly from
-Equation~\eqref{eq:tustin-pi}; for example, the left wheel has
-$b_0=0.05+0.1(0.001)/2=0.05005$. Output clamping occurs before the previous
-control value is stored, limiting integral windup.
+Clamping $u[k]$ before storing it limits integral windup. Table~\ref{tab:wheel-pi}
+gives the deployed coefficients ($a_1=-1$).
 
-\begin{table}[!htb]
-\centering
-\footnotesize
-\caption{Deployed wheel PI gains and their Tustin CCDEs at 1 kHz; $a_1=-1$ and
-all remaining coefficients are zero~\cite{pid-trials}.}
+\begin{table}[htbp]
+\centering\small
+\caption{Motor coefficients from the 6 V step and deployed PI gains at 1 kHz~\cite{motor-design,pid-trials}.}
 \label{tab:wheel-pi}
-\begin{tabular}{@{}lrrrr@{}}
+\begin{tabular}{@{}lrr@{\hspace{8mm}}lrr@{}}
 \toprule
-Wheel & $K_p$ (V/(rad/s)) & $K_i$ (V/rad) & $b_0$ & $b_1$ \\
+\multicolumn{3}{c}{Identified motor model} & \multicolumn{3}{c}{Wheel PI controller} \\
+\cmidrule(r){1-3}\cmidrule(l){4-6}
+Coefficient & Left & Right & Coefficient & Left & Right \\
 \midrule
-Left & 0.050 & 0.100 & 0.05005 & $-0.04995$ \\
-Right & 0.040 & 0.100 & 0.04005 & $-0.03995$ \\
+$R$ ($\Omega$) & 6.41140 & 2.86396 & $K_p$ (V/(rad/s)) & 0.050 & 0.040 \\
+$L$ (mH) & 7.68482 & 3.32761 & $K_i$ (V/rad) & 0.100 & 0.100 \\
+$K_t=K_b$ (SI) & 0.0102936 & 0.00798363 & $b_0$ & 0.05005 & 0.04005 \\
+$D$ ($\mu$N\,m\,s/rad) & 0.65240 & 3.3790 & $b_1$ & $-0.04995$ & $-0.03995$ \\
 \bottomrule
 \end{tabular}
 \end{table}

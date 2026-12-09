@@ -1,102 +1,66 @@
-\section{Trajectory optimization, steady-state Kalman filter, and LQR}
+\section{Trajectory optimization, Kalman estimation, and LQR}
 
-The second approach retained the 1 kHz wheel PIs but replaced the classical
-outer loops with a 100 Hz linear quadratic regulator (LQR). A steady-state
-Kalman filter supplied forward speed and yaw rate; heading and position were
-integrated outside it. Figure~\ref{fig:lqr-architecture} shows both the online
-feedback path and the offline trajectory-design stage.
+A 100 Hz LQR replaces the classical outer PIs. It tracks speed, yaw rate, and
+heading along an offline reference trajectory (Figure~\ref{fig:lqr-architecture}).
 
-\begin{figure}[!htb]
+\begin{figure}[htbp]
 \centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[node distance=7mm]
-\node[block] (optimizer) {Offline path/speed\\optimization};
-\node[block,right=of optimizer] (route) {Route references\\$v^*,\omega^*,\psi^*$};
-\node[block,right=of route] (lqr) {Feedforward $F$ and\\LQR feedback $K$, 100 Hz};
-\node[block,right=of lqr] (mixer) {Differential-drive\\mixer};
-\node[block,right=of mixer] (wheels) {Wheel PIs and\\DC motors, 1 kHz};
+\begin{tikzpicture}[diagram]
+\node[block] (route) {Offline route design\\$v^*,\omega^*,\psi^*$};
+\node[block,right=of route] (lqr) {LQR, 100 Hz\\$Fr_k-Kx_{e,k}$};
+\node[block,right=of lqr] (mixer) {Wheel-speed\\mixer};
+\node[block,right=of mixer] (wheels) {Wheel PIs and\\motors, 1 kHz};
 \node[block,right=of wheels] (robot) {Robot};
-\node[block,below=10mm of mixer] (kf) {Steady-state KF and odometry\\$\hat v,\hat\omega,\hat b_a,\hat\psi$};
-\draw[flow] (optimizer)--(route);
-\draw[flow] (route)--(lqr);
-\draw[flow] (lqr)--(mixer);
-\draw[flow] (mixer)--(wheels);
-\draw[flow] (wheels)--(robot);
-\draw[feedback] (robot.south) -- ++(0,-10mm) -| (kf.east);
+\node[block,below=5mm of mixer] (kf) {Kalman filter and odometry\\$\hat v,\hat\omega,\hat\psi$};
+\draw[flow] (route) -- (lqr);
+\draw[flow] (lqr) -- (mixer);
+\draw[flow] (mixer) -- (wheels);
+\draw[flow] (wheels) -- (robot);
+\draw[feedback] (robot.south) |- (kf.east);
 \draw[feedback] (kf.west) -| (lqr.south);
-\end{tikzpicture}}
-\caption{LQR outer loop and steady-state estimator. The route supplies
-references; speed, yaw-rate, and heading errors correct the feedforward body
-commands. The inner wheel loops are unchanged.}
+\end{tikzpicture}
+\caption{LQR tracking. The dashed path returns sensor measurements and estimated motion.}
 \label{fig:lqr-architecture}
 \end{figure}
 
 \subsection{Outer-loop identification and LQR design}
 
-Identification runs applied straight, isolated-turn, and combined commands with
-only the wheel PIs active. Whole-run fits mapped the held body commands to fused
-speed and yaw rate using one time constant and a possible delay per channel.
-Two captures were used for fitting and a third, independent capture for
-validation. The selected diagonal models are listed in
-Table~\ref{tab:outer-models}; both fitted delays were zero on the 10 ms search
-grid. The validation errors and limited logged bandwidth explain why these
-models were treated as design approximations rather than exact robot
-models~\cite{lqr-trials}.
+With only the wheel PIs active, two runs of straight, turning, and combined
+commands gave $G_v(s)=1.015/(0.0733s+1)$ and $G_\omega(s)=0.860/(0.606s+1)$.
+Both fitted delays were zero on the 10 ms grid. On a third run, the RMS
+prediction errors were 0.0155 m/s for speed and 0.122 rad/s for yaw rate~\cite{lqr-trials}.
 
-\begin{table}[!htb]
-\centering
-\footnotesize
-\caption{Identified outer-loop channels and held-out prediction error. Here $s$
-is the Laplace variable, not distance~\cite{lqr-trials}.}
-\label{tab:outer-models}
-\begin{tabular}{@{}lcc@{}}
-\toprule
-Output & Fitted transfer function & Held-out RMS \\
-\midrule
-Forward speed & $1.015/(0.0733s+1)$ & 0.0155 m/s \\
-Yaw rate & $0.860/(0.606s+1)$ & 0.122 rad/s \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-The identified model was discretized with a zero-order hold at $T_L=10$ ms and
-augmented with integrated heading and the previous commands. This gives the
-state $x=[v,\omega,\psi,u_{v,-1},u_{\omega,-1}]^T$. Candidate gains were
-computed offline from the discrete algebraic Riccati equation for the cost
+We discretized the model with a 10 ms zero-order hold and augmented it with
+heading and the previous speed and yaw commands. The offline Riccati design
+weights speed, yaw-rate, and heading error $e_k$, command effort $u_k$, and
+command changes $\Delta u_k$ in the cost
 \begin{equation}
-J=\sum_{k=0}^{\infty}x_k^TQx_k+u_k^TRu_k+\Delta u_k^TS\Delta u_k,
+J=\sum_{k=0}^{\infty}\bigl(e_k^T Qe_k+u_k^T Ru_k+\Delta u_k^T S\Delta u_k\bigr),
 \qquad Q=\operatorname{diag}(100,12,200),\quad S=64R.
 \end{equation}
-The implemented law is $u_k=Fr_k-Kx_{e,k}$, where $F$ supplies steady-state
-feedforward and $x_e$ contains speed, yaw-rate, wrapped-heading, and past-command
-error terms. The command-change term was introduced to suppress rapid steering
-corrections. Candidates were screened for stable model poles with 0--40 ms extra
-delay and bounded 10--50 Hz disturbance-to-command gain before simulated route
-score was compared. This tuning was harder than the wheel PI tuning because the
-first-order model omitted the measured high-frequency yaw oscillation and did
-not include wheel slip.
+$F$ maps the route reference to steady-state commands. $K$ acts on the
+augmented error $x_{e,k}$, including wrapped heading error and command
+history. The model omits slip and the observed yaw oscillation near 14 Hz. We
+screened gains for stable poles with 0--40 ms extra delay and bounded
+disturbance-to-command gain at 10--50 Hz before ranking by simulated
+$T+E$~\cite{lqr-trials}.
 
 \subsection{Steady-state estimation}
 
-The filter state is $x_f=[v,\omega,b_a]^T$, where $b_a$ is residual forward
-accelerometer bias. Prediction uses
-$v_{k+1}=v_k+T_s(a_k-b_{a,k})$, while $\omega$ and $b_a$ persist. Each scalar
-measurement applies $x_f\leftarrow x_f+K(z-Hx_f)$. Offline, the discrete
-Riccati solution gives $K=PH^T(HPH^T+R)^{-1}$; covariance is not propagated on
-the robot. The translation model is lifted to the 10 ms wheel-update interval,
-and gyro and wheel-yaw corrections share the same periodically iterated yaw
-covariance. This avoids applying a gain designed at 1 kHz to a 100 Hz
-measurement~\cite{kf-design}.
+The Kalman state $x_f=[v,\omega,b_a]^T$ includes residual accelerometer bias.
+Prediction uses $v_{k+1}=v_k+T_s(a_k-b_{a,k})$ and holds $\omega$ and $b_a$
+constant. Each scalar measurement updates $x_f\leftarrow x_f+K(z-Hx_f)$
+with $K=PH^T(HPH^T+R)^{-1}$ computed offline. The gain calculation advances
+translation over the 10 ms wheel interval and uses a shared periodic yaw
+covariance for gyro and wheel updates~\cite{kf-design}.
 
-\begin{table}[!htb]
-\centering
-\footnotesize
-\caption{Noise inputs and generated constant Kalman gains. The wheel-speed gain
-acts on $[v,b_a]$; the other gains act on yaw rate~\cite{kf-design}.}
+\begin{table}[htbp]
+\centering\small
+\caption{Steady-state Kalman gains. The forward-speed measurement corrects both $v$ and $b_a$.}
 \label{tab:kf-gains}
 \begin{tabular}{@{}lccl@{}}
 \toprule
-Update & Rate & Measured noise (1$\sigma$) & Gain \\
+Update & Rate & Measured noise ($1\sigma$) & Gain \\
 \midrule
 Gyro yaw & 1 kHz & $0.17^\circ$/s & 0.209727561 \\
 Wheel forward speed & 100 Hz & 0.0145 m/s & $(0.197604345,-0.018533077)$ \\
@@ -105,32 +69,28 @@ Wheel yaw rate & 100 Hz & 0.18 rad/s & $5.69826\times10^{-5}$ \\
 \end{tabular}
 \end{table}
 
-The very small wheel-yaw gain reflects the noisy encoder-derived measurement
-and the uncertainty already removed by the intervening gyro updates. Startup
-stationary averages remove gyro offset and the initial accelerometer offset.
-Heading and displacement are then obtained with trapezoidal integration of the
-filtered rates, not included as additional Kalman states.
+The small wheel-yaw gain in Table~\ref{tab:kf-gains} reflects encoder noise
+and the intervening gyro updates. Stationary startup averages remove initial
+gyro and accelerometer offsets. Trapezoidal integration of the filtered rates
+gives heading and displacement.
 
-\subsection{Trajectory optimization and measured performance}
+\subsection{Trajectory optimization and floor results}
 
-The trajectory optimizer replaced each straight--circle corner with a quintic
-curve matching position, tangent, and curvature. For each geometry, a linear
-program optimized squared speed subject to acceleration, yaw-rate, and
-yaw-acceleration limits. Closed-loop simulation with the fitted plant, selected
-LQR, and wheel-voltage limits then ranked candidates by $T+E$ against the
-original marking. Thus route geometry and speed were tuned jointly, but final
-acceptance still required matched floor runs.
+Quintic curves join each straight to the circle with matching position,
+tangent, and curvature. For each geometry a linear program optimized squared
+speed within acceleration, yaw-rate, and yaw-acceleration limits. Closed-loop
+simulation ranked the candidates by $T+E$ against the original marking,
+including wheel-voltage limits~\cite{lqr-trials}.
 
-Two repeat runs with the same route (\texttt{smooth-b3cfde3857}), LQR
-(\texttt{lqr-f3a3c797cf}), restored wheel gains, and 0.80 m/s arc reference are
-summarized below. Both completed without logged wheel clipping. The errors and
-scores are onboard odometry estimates, not independent overhead
-measurements~\cite{lqr-trials}.
+Both runs in Table~\ref{tab:floor-runs} used route \texttt{smooth-b3cfde3857},
+controller \texttt{lqr-f3a3c797cf}, the wheel gains in
+Table~\ref{tab:wheel-pi}, and a 0.80 m/s arc reference. Neither logged wheel
+clipping. Peak error and score come from onboard odometry.
 
-\begin{table}[!htb]
-\centering
-\footnotesize
-\caption{Matched LQR floor runs; values are read from the capture headers.}
+\begin{table}[htbp]
+\centering\small
+\caption{Matched LQR floor runs, from the capture headers.}
+\label{tab:floor-runs}
 \begin{tabular}{@{}lrrr@{}}
 \toprule
 Capture suffix & $T$ (s) & Estimated peak $E$ (cm) & Estimated $T+E$ \\

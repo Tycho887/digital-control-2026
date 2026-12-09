@@ -1,44 +1,23 @@
-\section{Hardware limitations and overall assessment}
+\section{Hardware limitations}
 
-\subsection{Encoder noise and alpha--beta filtering}
-
-The 48-count-per-revolution quadrature encoders made differentiated wheel speed
-sensitive to individual count changes and timing jitter. A separate
-alpha--beta filter therefore smoothed each wheel's position and velocity before
-the 1 kHz PI update. For encoder position $p_k$, predicted position
-$p_k^-$, and innovation $r_k$, the implemented equations are
-\begin{align}
-p_k^-&=p_{k-1}+v_{k-1}T_s, & r_k&=p_{k,\mathrm{meas}}-p_k^-, \nonumber\\
-p_k&=p_k^-+\alpha r_k, & v_k&=v_{k-1}+\frac{\beta}{T_s}r_k.
-\end{align}
-The deployed left pair $(\alpha,\beta)=(0.50,0.10)$ and right pair
-$(0.80,0.15)$ were retained from the tuning record. In particular, reducing the
-right $\beta$ from 0.20 to 0.15 reduced sensitivity to individual count changes
-while repeated runs still met the heading and corner-travel
+\paragraph{Encoder noise.}
+Differentiating the 48-count-per-revolution encoders makes wheel speed sensitive
+to individual counts and timing jitter. Each wheel's $\alpha$--$\beta$ filter
+uses the position innovation $r_k$ to correct position and speed before each
+1 kHz PI update,
+\begin{equation}
+p_k^-=p_{k-1}+T_s v_{k-1},\quad r_k=p_{k,\rm meas}-p_k^-,
+\qquad p_k=p_k^-+\alpha r_k,\quad v_k=v_{k-1}+\frac{\beta}{T_s}r_k.
+\end{equation}
+Heavier smoothing adds phase lag, and unequal wheel responses affect yaw.
+The left wheel used $(\alpha,\beta)=(0.50,0.10)$. On the right, reducing
+$\beta$ from 0.20 to 0.15 with $\alpha=0.80$ reduced sensitivity to individual
+counts while repeated runs still met the heading and corner-travel
 targets~\cite{pid-trials}.
 
-These filters reduced measurement noise but introduced two additional tuning
-degrees of freedom per wheel. Larger corrections track count changes quickly but
-pass more noise to the PI; heavier smoothing reduces command variation at the
-cost of phase lag. Because steering depends on the difference between two wheel
-responses, unequal filtering can also affect yaw. Encoder filtering is therefore
-part of the closed-loop design, not merely a display or logging operation.
-
-\subsection{Unavailable absolute heading}
-
-The AK8963 magnetometer was non-functional: both 14 November calibration
-captures produced zero valid magnetic headings. It was consequently excluded
-from the estimator: no magnetic state, measurement row, or gain was used. Raw
-magnetometer fields remained diagnostic only~\cite{kf-design}. Without an
-absolute-yaw measurement, no higher-order absolute-heading correction was
-possible. Gyro and wheel corrections can stabilize yaw \emph{rate}, but heading
-still comes from integration, so residual scale error, bias, and slip accumulate
-in heading and then in position.
-
-Overall, independently identified wheel models and cascaded linear controllers
-provided a practical implementation path from experiment to CCDE. LQR and route
-optimization improved the available design framework but also exposed model,
-estimation, and hardware interactions. The repeat route results demonstrate
-consistent onboard-scored performance; the remaining limitations are the lack of
-independent full-course tracking measurements, simplified wheel/chassis models,
-and uncorrected absolute-heading drift.
+\paragraph{Heading drift.}
+The AK8963 magnetometer produced zero valid headings in both 14 November
+calibration captures, so the estimator excludes it~\cite{kf-design}.
+Gyro and wheel measurements correct yaw rate, but residual bias, scale error,
+and slip accumulate in the integrated heading and position. Independent
+full-course tracking would be needed to establish the physical peak error.

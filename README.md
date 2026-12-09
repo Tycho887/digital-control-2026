@@ -4,7 +4,7 @@ We built and tested a digital controller for a Teensy 4.1 differential-drive rob
 
 ## Write the report
 
-The four-page report covers motor identification and PI tuning, classical differential steering, trajectory optimization with steady-state Kalman estimation and LQR, and hardware limitations. Equations, parameter tables, controller diagrams, and references trace the design values to experiments and implementation files. Before submission, add the authors and a preface describing each member’s engineering and writing contributions. [Report entry point](report/main.tex) · [Sections](report/sections/)
+The three-page report covers motor identification and PI tuning, classical differential steering, trajectory optimization with steady-state Kalman estimation and LQR, and hardware limitations. Equations, parameter tables, controller diagrams, and references trace the design values to experiments and implementation files. Before submission, add the authors and a preface describing each member’s engineering and writing contributions. [Report entry point](report/main.tex) · [Sections](report/sections/)
 
 To import into Overleaf, run this command from the repository root, then choose **New Project → Upload Project**, select `robot-report.zip`, and open `main.tex` with the **pdfLaTeX** compiler.
 

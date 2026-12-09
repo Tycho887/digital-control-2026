@@ -1,25 +1,27 @@
 \documentclass[10pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
-\usepackage[margin=18mm]{geometry}
+\usepackage[margin=24mm]{geometry}
 \usepackage{amsmath,amssymb}
-\usepackage{graphicx}
+\usepackage{microtype}
 \usepackage{booktabs}
 \usepackage{caption}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,calc}
 \usepackage[hidelinks]{hyperref}
 
-\captionsetup{font=footnotesize,skip=3pt}
-\setlength{\textfloatsep}{7pt plus 2pt minus 2pt}
-\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\captionsetup{font=small,labelfont=bf,labelsep=period,skip=5pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{9pt plus 2pt minus 2pt}
 \setlength{\abovedisplayskip}{4pt plus 2pt minus 2pt}
 \setlength{\belowdisplayskip}{4pt plus 2pt minus 2pt}
 \tikzset{
-  block/.style={draw,rectangle,align=center,minimum height=8mm,minimum width=19mm,font=\small},
-  sum/.style={draw,circle,minimum size=5mm,inner sep=0pt,font=\footnotesize},
-  flow/.style={-{Latex[length=2mm]},thick},
-  feedback/.style={flow,densely dashed}
+  diagram/.style={font=\small\sffamily,node distance=6mm},
+  block/.style={draw,align=center,minimum height=9mm,inner xsep=2mm,inner ysep=1mm},
+  sum/.style={draw,circle,minimum size=5mm,inner sep=0pt},
+  flow/.style={-{Latex[length=1.7mm]},semithick},
+  feedback/.style={flow,densely dashed},
+  junction/.style={circle,fill,inner sep=0.45mm}
 }
 
 \title{Digital Control of a Differential-Drive Robot}
@@ -34,13 +36,10 @@
 % Add a preface with each group member's engineering and writing contributions.
 
 \noindent
-This report describes the modelling, implementation, and testing of a
-Teensy-controlled differential-drive robot. The final task was to follow two
-straights and a circular arc quickly while minimizing the maximum distance of
-the axle midpoint from the marking. The score $T+E$ adds completion time in
-seconds to peak distance in centimetres. The design proceeded from the inner
-wheel loops to classical chassis control and finally to trajectory optimization
-with linear quadratic regulation.
+The Teensy-controlled robot follows two straights and a circular arc. Its score
+$T+E$ adds completion time in seconds to the axle midpoint's maximum distance
+from the marking in centimetres. Classical steering and linear quadratic
+regulation (LQR) share the same proportional--integral (PI) wheel controllers.
 
 \input{sections/section_1}
 \input{sections/section_2}
@@ -53,30 +52,26 @@ with linear quadratic regulation.
 \setlength{\parsep}{0pt}
 \bibitem{lecture10}
 X.~Zhang, J.~C.~Andersen, and H.~H.~Niemann,
-\emph{34765 Digital Control: Lecture 10}, DTU Electro, especially slides 8 and
-11--13 on cascaded robot control, Simulink/Tustin design, and difference-equation
-implementation.
+\emph{34765 Digital Control: Lecture 10}, DTU Electro, slides 8 and 11--13.
 
 \bibitem{motor-design}
 \href{https://github.com/Tycho887/digital-control-2026/blob/main/weekly_exercises/week06/analysis.m}{Motor step-response identification},
-\href{https://github.com/Tycho887/digital-control-2026/blob/main/weekly_exercises/week06/basebot_motor_parameters.csv}{identified left/right parameters}, and
-\href{https://github.com/Tycho887/digital-control-2026/blob/main/weekly_exercises/week07/PID_tune_v4.m}{voltage-limited controller tuning};
-project repository.
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/weekly_exercises/week06/basebot_motor_parameters.csv}{wheel parameters}, and
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/weekly_exercises/week07/PID_tune_v4.m}{voltage-limited PI tuning}.
 
 \bibitem{pid-trials}
-\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/design/cascaded_pid_and_kalman_filter_implementation_guide.md}{Cascaded differential-drive control guide},
-\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/experiments/turn_rate_calibration.md}{wheel/yaw tuning sequence}, and
-\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/experiments/out_and_back.md}{out-and-back tuning record};
-deployed coefficients in \texttt{src/firmware/tuning.h}.
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/design/cascaded_pid_and_kalman_filter_implementation_guide.md}{Cascaded control},
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/experiments/turn_rate_calibration.md}{wheel and yaw tuning},
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/experiments/out_and_back.md}{out-and-back trials}, and
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/src/firmware/tuning.h}{deployed coefficients}.
 
 \bibitem{kf-design}
-\href{https://github.com/Tycho887/digital-control-2026/blob/main/src/models/kalman_filter_tuning/solve_dare.m}{Steady-state multi-rate DARE solver}
-and generated \texttt{dare\_gains.h}; noise definitions and estimator structure in
-\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/design/sensor_fusion_kalman_design.md}{the sensor-fusion design record}.
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/src/models/kalman_filter_tuning/solve_dare.m}{Multi-rate Kalman gain solver},
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/src/models/kalman_filter_tuning/dare_gains.h}{generated gains}, and
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/design/sensor_fusion_kalman_design.md}{sensor-fusion design and noise measurements}.
 
 \bibitem{lqr-trials}
-\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/experiments/LQR.md}{LQR identification, trajectory optimization, and floor trials};
-numerical design in \texttt{src/lqr\_results/design.json} and run measurements in
-the cited \texttt{src/logs/device-monitor-*.log} capture headers.
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/documentation/experiments/LQR.md}{LQR identification, trajectory optimization, and floor trials} and
+\href{https://github.com/Tycho887/digital-control-2026/blob/main/src/lqr_results/design.json}{numerical design}.
 \end{thebibliography}
 \end{document}
