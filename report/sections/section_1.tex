@@ -1,7 +1,7 @@
-\section{Project objective}
-
-Two control structures were evaluated on a differential-drive robot. An
-out-and-back maneuver tested the four-loop PID design. The final marked course
+\section{Introduction}
+The goal of this project was to make a two-wheeled, differential-drive robot follow a predetermined course as fast as possible, stopping at the end, while ensuring minimal deviation from the set path. The course
 comprised a 1.00\,m entry straight, a circular arc of 0.50\,m radius and a
-1.50\,m parallel return straight. The score added elapsed time in seconds to
-the maximum distance in centimetres from the axle midpoint to the marking.
+1.50\,m parallel return straight. The score added elapsed time in seconds to the maximum distance in centimetres from the axle midpoint to the marking. 
+
+To accomplish this, two different controller structures were developed, both consisting of PI control used to regulate motor speed. The structures differ in their implementation of heading and yaw control, with one using two additional PID-style loops for control while the other instead substituted an LQR for commanding yaw and speed. The two were compared on the final test day; one demonstration run was made with each structure to see which would perform best.
+

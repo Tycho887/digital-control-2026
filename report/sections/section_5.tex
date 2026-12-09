@@ -1,4 +1,12 @@
-\section{Floor testing and parameter refinement}
+\section{Implementation and tuning}
+\subsection{Choice of sampling time}
+To determine the sampling time best suited for use on the robot, possible values were tested at an early stage in development.  This testing centred on a Simulink model of a single wheel with a P-controller ($K_p = 0.05$), with zero-order hold blocks on both the D/A and A/D sides of the controller and one sample of measurement delay to represent the encoder readout. 
+
+A range of sampling times was tested, ranging from 1 ms to 50 ms. The test showed that sampling times up to 5 ms matched the continuous model, while higher values first caused minor overshoots and later oscillations in wheel speed around 20 ms, becoming unstable sometime between 20 and 30 ms, due to the added sampling delay. This can be explained: as the delay of the zero-order hold and the measurement grows with the sampling time, the phase lag around the crossover frequency increases and the phase margin shrinks, eventually causing instability. To avoid this issue, and to stay well below the 5ms simulated threshold for matching the discretised controller to the continuous design, a sample speed of 1ms was chosen, keeping the design well below the stability limit
+
+
+
+
 
 With the PID-only cascade, the robot travelled 2\,m, pivoted
 \(180^\circ\), returned 2\,m and pivoted back to the starting orientation.
